@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "socket"
+require_relative "compression"
 
 # Minimal HTTP/1.1 server: one green thread per connection. Under Spinel this
 # runs on the runtime's own scheduler (Thread is M:N, no GVL); on CRuby it is a
@@ -101,7 +102,7 @@ module Server
       break unless request
 
       response = StaticFile.serve(request) || App.new.call(request)
-      write_response(socket, response)
+      write_response(socket, response, request)
       break unless keep_alive?(request)
     end
   rescue StandardError => error
@@ -146,9 +147,10 @@ module Server
     Request.new(method, path, query.to_s, body, headers)
   end
 
-  def write_response(socket, response)
+  def write_response(socket, response, request)
     body   = response.body.to_s
     status = response.status
+    body   = Compression.encode(response, body, request.header("accept-encoding"))
     out    = "".dup
     out << "HTTP/1.1 #{status} #{STATUS_TEXT.fetch(status, "OK")}\r\n"
     response.headers.each do |key, value|
