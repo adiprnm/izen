@@ -30,6 +30,10 @@ class NativeTest < Minitest::Test
     form = { "content-type" => "application/x-www-form-urlencoded" }
 
     check "root",            req("GET", "/").body.include?("Hello from Demo")
+    asset_url = App.new.asset_path("application.css")
+    check "asset path",      asset_url.start_with?("/assets/application-")
+    served_asset = StaticFile.serve(Request.new("GET", asset_url, "", "", {}))
+    check "asset served",    !served_asset.nil? && served_asset.status == 200 && served_asset.body.include?("font-family")
     index = req("GET", "/widgets").body
     check "index",           index.include?("Tambah data")
     check "layout raw",      index.include?("<h1>Widget</h1>")
@@ -188,6 +192,7 @@ class NativeTest < Minitest::Test
       assert File.file?(File.join(out, "generated", "routes.rb"))
       assert File.file?(File.join(out, "spinel", "sqlite_shim.c"))
       assert File.file?(File.join(out, "db", "schema.sql"))
+      assert File.file?(File.join(out, "public", "assets", "manifest.json"))
       assert File.file?(File.join(source, "Dockerfile.native"))
       assert File.file?(File.join(source, "config", "deploy.native.yml"))
 

@@ -7,6 +7,7 @@ require_relative "route_compiler"
 require_relative "../config"
 require_relative "../cli/kamal"
 require_relative "../cli/native_assets"
+require_relative "../assets"
 
 module Izen
   module Native
@@ -39,6 +40,7 @@ module Izen
       end
 
       def run
+        Izen::Assets.build(root: @source)
         prepare
         copy_runtime
         copy_spinel
@@ -78,7 +80,7 @@ module Izen
         end
 
         FileUtils.rm_rf(@out)
-        %w[runtime generated app db storage bin spinel lib data].each do |dir|
+        %w[runtime generated app db storage bin spinel lib data public].each do |dir|
           FileUtils.mkdir_p(File.join(@out, dir))
         end
       end
@@ -190,8 +192,14 @@ module Izen
       end
 
       def copy_public
+        target    = File.join(@out, "public")
         directory = File.join(@source, "public")
-        FileUtils.cp_r(directory, File.join(@out, "public")) if File.directory?(directory)
+        FileUtils.mkdir_p(target)
+        return unless File.directory?(directory)
+
+        Dir.children(directory).each do |entry|
+          FileUtils.cp_r(File.join(directory, entry), target)
+        end
       end
 
       # YAML data files (e.g. data/categories.yml) the app loads at runtime.

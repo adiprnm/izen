@@ -17,6 +17,7 @@ bundle exec izen dev [--port PORT] [--host HOST]  # boot the dev server (rackup/
 bundle exec izen migration migrate                # apply all pending migrations
 bundle exec izen migration rollback [STEP]        # roll back the last STEP (default 1)
 bundle exec izen migration status                 # show applied / pending
+bundle exec izen assets build                     # fingerprint assets/ into public/assets/
 bundle exec izen migration generate NAME          # write an empty up/down pair
 bundle exec izen module new NAME field:type ...   # scaffold a domain module
 bundle exec rake test                             # run the test suite
@@ -32,6 +33,8 @@ bundle exec izen native build                     # compile one native binary (S
 | `app.rb` | Roda application, requires `app/*/*.rb` and declares routes |
 | `app/<module>/` | A domain module: model, contract, repository, controller, views, colocated tests |
 | `app/layout.erb` | Shared ERB layout |
+| `assets/` | Source stylesheets/scripts, built into `public/assets/` |
+| `public/` | Static files served at `/`; `public/assets/` is git-ignored build output |
 | `migrations/` | Versioned `NNNNNN_name.up.sql` / `.down.sql` migrations |
 | `config/database.yaml` | SQLite path per `APP_ENV` |
 | `config/storage.yml` | Upload storage service per `APP_ENV` (default: `local`) |
@@ -64,6 +67,14 @@ Data flow:
 
 ERB files live next to the module (`app/<module>/index.erb`, `show.erb`,
 `new.erb`, `edit.erb`) and render inside `app/layout.erb`.
+
+### Assets
+
+Source files live under `assets/`. `bundle exec izen assets build`
+fingerprints them into `public/assets/` with `manifest.json`, and
+`asset_path("application.css")` resolves the hashed URL in views and
+controllers. `izen dev` and `rake test` rebuild automatically. Do not
+hand-edit `public/assets/` (git-ignored).
 
 ### Uploads
 

@@ -32,6 +32,9 @@
 /storage/uploads/*
 !/storage/uploads/.gitkeep
 
+# Built assets (generated from assets/ by `izen assets build`)
+/public/assets/
+
 # Spinel native build output (`izen native ...`); the Dockerfile.native and
 # config/deploy.native.yml that drive it live at the project root instead.
 /native/

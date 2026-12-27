@@ -11,6 +11,7 @@ require_relative "health"
 require_relative "rate_limit"
 require_relative "request_cache"
 require_relative "storage"
+require_relative "static"
 
 module Izen
   # Base Roda application every Izen project subclasses.
@@ -44,6 +45,7 @@ module Izen
   #   `app/errors/not_found.erb` / `app/errors/error.erb` views),
   # - one access log line per request (#logger, override to customize),
   # - a per-request cache (`Izen::RequestCache`),
+  # - static files from `public/` served at `/` (including built assets),
   # - #health (JSON probe of the database and schema) and #rotate_session!.
   class Application < Roda
     # Headers stamped on every response, including error pages.
@@ -67,6 +69,7 @@ module Izen
         subclass.plugin :flash
         subclass.plugin :memory_session, key: "#{session_key(subclass)}_session"
         subclass.use Rack::MethodOverride
+        mount_public(subclass)
         mount_storage(subclass)
         install_defaults(subclass)
       end
@@ -102,6 +105,13 @@ module Izen
           Izen::RequestCache.end!
           log_access(res ? res[0] : 500)
         end
+      end
+
+      # Serves `public/` at the application root, so static files (including
+      # the fingerprinted assets from `izen assets build`) are reachable without
+      # a route. Missing files fall through to the app's routes.
+      def mount_public(subclass)
+        subclass.use Izen::Static, root: File.join(Izen.root, "public"), url_prefix: "/"
       end
 
       # Serves the local storage directory (`storage/uploads` by default) at the
@@ -181,6 +191,14 @@ module Izen
       view("errors/error", layout: nil)
     rescue StandardError
       nil
+    end
+
+    # Public URL for a built asset from `assets/`, e.g.
+    # `asset_path("application.css")` => "/assets/application-1a2b3c4d.css".
+    # The mapping comes from `public/assets/manifest.json`, written by
+    # `izen assets build`.
+    def asset_path(name)
+      Izen::Assets.path(name)
     end
 
     # GET /health — JSON probe for load balancers and uptime monitors. Declare

@@ -167,6 +167,8 @@ module Izen
       action = argv.shift
 
       case group
+      when "assets"
+        run_assets(action, argv)
       when "migration", "db"
         run_migration(action, argv)
       when "module", "modules"
@@ -200,6 +202,45 @@ module Izen
       else
         abort Style.error("unknown migration command: #{action} (run with --help)")
       end
+    end
+
+    # Handles `assets <command> [args]`.
+    def run_assets(action, argv)
+      case action
+      when "build", "compile", "b"
+        assets_build
+      when nil, "-h", "--help"
+        puts assets_usage
+      else
+        abort Style.error("unknown assets command: #{action} (run with --help)")
+      end
+    end
+
+    # Fingerprints every file under `assets/` into `public/assets/`.
+    def assets_build
+      manifest = Izen::Assets.build(root: root)
+      if manifest.empty?
+        puts Style.nothing("no assets to build")
+        return manifest
+      end
+
+      manifest.each_value { |url| puts Style.created("public#{url}") }
+      manifest
+    end
+
+    def assets_usage
+      [
+        "#{Style.heading('Usage:')} #{Style.command('izen assets')} <command>",
+        "",
+        "Fingerprint files from assets/ into public/assets/ and write the manifest",
+        "used by `asset_path` (no transpilation, minification or import map).",
+        "",
+        Style.heading("Commands:"),
+        help_entry("assets build", "build assets/ into public/assets/"),
+        "",
+        Style.heading("Examples:"),
+        "  #{Style.command('izen assets build')}"
+      ].join("\n")
     end
 
     # Handles `module <command> [args]`.
@@ -504,6 +545,7 @@ module Izen
         abort Style.error("no #{config} found — run `izen new` or create one")
       end
 
+      Izen::Assets.build(root: root)
       command        = dev_command(config, options)
       env            = {}
       env["APP_ENV"] = options[:env] if options[:env]
@@ -616,6 +658,9 @@ module Izen
         help_entry("migration rollback [STEP]", "roll back the last STEP migrations (default 1)"),
         help_entry("migration status", "show applied and pending migrations"),
         "",
+        Style.heading("Assets:"),
+        help_entry("assets build", "fingerprint assets/ into public/assets/"),
+        "",
         Style.heading("Module:"),
         help_entry("module new NAME", "scaffold a domain module (NAME is singular)"),
         help_entry("[field:type ...]", "fields to generate (see field types below)"),
@@ -648,6 +693,7 @@ module Izen
         "  #{Style.command('izen migration generate create_users')}",
         "  #{Style.command('izen migration migrate')}",
         "  #{Style.command('izen migration rollback 2')}",
+        "  #{Style.command('izen assets build')}",
         "  #{Style.command('izen module new post title:string body:text')}",
         "",
         "#{Style.heading('Environment:')} APP_ENV=#{Style.path(Database.env)}"

@@ -8,6 +8,14 @@ Rake::TestTask.new(:test) do |t|
   t.warning    = false
 end
 
+namespace :assets do
+  desc "Compile assets/ into public/assets/"
+  task :build do
+    require "izen/assets"
+    Izen::Assets.build(root: __dir__)
+  end
+end
+
 namespace :db do
   desc "Back up the SQLite database and uploads (optional DIR)"
   task :backup, [ :dir ] do |_t, args|

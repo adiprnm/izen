@@ -39,6 +39,7 @@ module Izen
       def request = app.request
       def response = app.response
       def h(text) = app.h(text)
+      def asset_path(name) = app.asset_path(name)
       def logger = app.logger
       def headers = app.response.headers
       def halt(*args, &block) = request.halt(*args, &block)

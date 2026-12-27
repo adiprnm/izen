@@ -12,6 +12,21 @@ module Helpers
     Rack::Utils.escape_html(text.to_s)
   end
 
+  # Public URL for a built asset from `public/assets/manifest.json`, mirroring
+  # Izen::Application#asset_path on CRuby.
+  def asset_path(name)
+    root     = Izen.root
+    manifest = root == "." ? "public/assets/manifest.json" : "#{root}/public/assets/manifest.json"
+    raise "asset manifest not found at #{manifest} — run `izen assets build`" unless File.file?(manifest)
+
+    mapping = SessionCodec.parse_json(File.read(manifest))
+    key     = name.to_s
+    url     = mapping[key]
+    raise "asset not found: #{key} — run `izen assets build`" if url.nil?
+
+    url
+  end
+
   def params
     request.params
   end

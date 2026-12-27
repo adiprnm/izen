@@ -6,6 +6,7 @@ require "fileutils"
 require_relative "style"
 require_relative "kamal"
 require_relative "native_assets"
+require_relative "../assets"
 
 module Izen
   module Cli
@@ -37,13 +38,15 @@ module Izen
         "migrations/000001_create_rate_limits.up.sql"   => "migrations/create_rate_limits.up.sql.tt",
         "migrations/000001_create_rate_limits.down.sql" => "migrations/create_rate_limits.down.sql.tt",
         "app/layout.erb"                                => "layout.erb.tt",
+        "assets/application.css"                        => "assets/application.css.tt",
+        "assets/application.js"                         => "assets/application.js.tt",
         "test/test_helper.rb"                           => "test_helper.rb.tt",
         "test/app_test.rb"                              => "app_test.rb.tt",
         "test/native_scenarios.rb"                      => "native_scenarios.rb.tt"
       }.freeze
 
       # Directories that hold user code/artifacts and must exist up front.
-      DIRECTORIES = %w[app migrations storage storage/uploads].freeze
+      DIRECTORIES = %w[app migrations storage storage/uploads public].freeze
 
       def initialize(name, force: false, tests: true)
         @target        = target_path(name)
@@ -73,6 +76,7 @@ module Izen
         write("config/deploy.native.yml", Kamal.deploy_native_yml(@name))
         write("Dockerfile.native", NativeAssets.dockerfile)
         write(".kamal/secrets-common", Kamal.secrets(@name))
+        Izen::Assets.build(root: @target)
 
         summary
       end

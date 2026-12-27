@@ -41,7 +41,11 @@ module StaticFile
     response                  = Response.new
     response.status           = 200
     response["Content-Type"]  = content_type(file)
-    response["Cache-Control"] = "public, max-age=3600"
+    response["Cache-Control"] = if path.start_with?("/assets/")
+      "public, max-age=31536000, immutable"
+    else
+      "public, max-age=3600"
+    end
     response.body             = File.read(file)
     response
   end

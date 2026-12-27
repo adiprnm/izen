@@ -16,6 +16,7 @@ for a layer built around models and schemas.
 | `Izen::Base::Repository` | Thin wrapper over the SQLite connection, raw SQL |
 | `Izen::Base::Controller` | Roda-backed controller base (render, flash, request context) |
 | `Izen::Application` | Base Roda app: render, flash, signed-cookie sessions and PUT/PATCH/DELETE (with method override), rooted at `Izen.root` |
+| `Izen::Assets` | Simple asset pipeline: fingerprints `assets/` into `public/assets/` with a manifest and `asset_path` helper |
 | `Izen::Base::Session` | Signed-cookie sessions without OpenSSL |
 | `Izen::RequestCache` | Per-request memoization shared by app modules |
 | `Izen::Base::Job` | Single-thread background job base class + worker |
@@ -360,10 +361,45 @@ The native build cannot read YAML, so `config/storage.yml` is baked into the
 generated project at build time; `S3_*` / `STORAGE_SERVICE` environment
 variables still override it at runtime (the recommended home for secrets).
 
-## The CLI
+## Assets
+
+Put stylesheets, scripts, images and other static files under `assets/`.
+`Izen::Assets.build` (or `izen assets build`) copies each file to
+`public/assets/` with a content-digest suffix before its extension and writes
+`public/assets/manifest.json`:
+
+```
+assets/application.css -> public/assets/application-1a2b3c4d.css
+assets/logo.svg        -> public/assets/logo-9f8e7d6c.svg
+manifest["application.css"] == "/assets/application-1a2b3c4d.css"
+```
+
+In views and controllers, resolve the manifest through `asset_path`:
+
+```erb
+<link rel="stylesheet" href="<%= asset_path("application.css") %>">
+<script src="<%= asset_path("application.js") %>" defer></script>
+```
+
+CSS `url(...)`/`@import` references and relative JS `import` specifiers are
+rewritten to the fingerprinted targets. Absolute URLs, `data:` URLs and paths
+starting with `/` are left alone. The pipeline does no minification,
+transpilation or import-map handling: it hashes, copies and writes the
+manifest.
+
+`Izen::Application` serves `public/` at `/` automatically (the native runtime
+already did), so the hashed files are reachable without a route. `izen dev`
+and the generated test helper build assets before booting, the CRuby Dockerfile
+runs `izen assets build` during the image build, and `izen native ...` rebuilds
+them before copying `public/` into the native project. The generated project
+keeps `assets/` in git and ignores the output under `public/assets/`.
+
+The CLI:
 
 ```sh
 izen new blog                          # scaffold a new project in ./blog
+
+izen assets build                      # fingerprint assets/ into public/assets/
 
 izen dev                               # boot the dev server on :3000
 izen dev --port 4000 --host 0.0.0.0    # bind a custom address
@@ -377,17 +413,19 @@ izen module new post title:string body:text    # scaffold a domain module
 ```
 
 `izen new` writes a runnable Roda + SQLite skeleton: `app.rb`, `config.ru`,
-`config/database.yaml`, `config/storage.yml`, `app/layout.erb`, `Rakefile`,
+`config/database.yaml`, `config/storage.yml`, `app/layout.erb`,
+`assets/application.css`, `assets/application.js`, `Rakefile`,
 `README.md`,
-`.env.example`, a smoke test, and the `app/`, `migrations/`, `storage/` and
-`storage/uploads/` directories. It also scaffolds a Kamal deploy setup —
+`.env.example`, a smoke test, and the `app/`, `migrations/`, `storage/`,
+`storage/uploads/` and `public/` directories. It also scaffolds a Kamal deploy setup —
 `config/deploy.yml` and `Dockerfile` (CRuby/Puma), `config/deploy.native.yml`
 and `Dockerfile.native` (native) and `.kamal/secrets-common` (see
 [Kamal deployment](#kamal-deployment)).
 The generated `.gitignore` ignores Bundler caches, local `.env` files (keeping
 `.env.example`), the local CRuby `config/deploy.yml` and `.kamal/`, `/log/`,
 `/tmp/` and `/coverage/`, the SQLite databases and session secret under
-`storage/`, Spinel's `native/` build output, and editor/OS noise. The `Dockerfile`
+`storage/`, built assets under `public/assets/`, Spinel's `native/` build
+output, and editor/OS noise. The `Dockerfile`
 (CRuby), `.dockerignore`, `config/deploy.native.yml` and `Dockerfile.native`
 (native) are kept tracked. Pass `--force` to scaffold
 into a non-empty directory or `--no-test` to skip the test files.

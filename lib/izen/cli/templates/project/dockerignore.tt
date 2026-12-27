@@ -25,6 +25,9 @@ storage/uploads/*
 config/deploy*.yml
 Dockerfile.native
 
+# Built assets are compiled inside the image by `izen assets build`.
+/public/assets/
+
 # Local environment (never bake secrets into the image).
 .env
 .env.*

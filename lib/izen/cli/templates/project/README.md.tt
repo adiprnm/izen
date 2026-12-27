@@ -22,6 +22,8 @@ bundle exec izen dev
 | `app.rb` | Roda application (routes live here) |
 | `app/` | Domain modules (`model`, `contract`, `repository`, `controller`, colocated views) |
 | `app/layout.erb` | Shared ERB layout |
+| `assets/` | Source stylesheets/scripts, fingerprinted into `public/assets/` |
+| `public/` | Static files served at `/` (built assets live under `public/assets/`) |
 | `migrations/` | Versioned up/down SQL migrations |
 | `config/database.yaml` | SQLite path per `APP_ENV` |
 | `config/storage.yml` | Upload storage service per `APP_ENV` (default: `local`) |
@@ -40,6 +42,23 @@ bundle exec izen dev
 bundle exec izen module new post title:string body:text
 bundle exec izen migration migrate
 ```
+
+## Assets
+
+Put stylesheets, scripts, images and other static assets under `assets/`.
+`bundle exec izen assets build` fingerprints every file into `public/assets/`
+and writes `public/assets/manifest.json`; `izen dev` and `rake test` build it
+for you. Reference an asset through the manifest from views:
+
+```erb
+<link rel="stylesheet" href="<%%= asset_path("application.css") %>">
+<script src="<%%= asset_path("application.js") %>" defer></script>
+```
+
+The build copies files as-is (no minification or transpilation), rewrites CSS
+`url()`/`@import` and relative JS imports to the fingerprinted targets, and
+serves `public/` at `/`. Commit `assets/`; `public/assets/` is generated and
+git-ignored.
 
 ## Rate limiting
 

@@ -19,6 +19,7 @@ ENV BUNDLE_PATH=/usr/local/bundle \
 COPY Gemfile Gemfile.lock ./
 RUN bundle install
 COPY . .
+RUN bundle exec izen assets build
 
 # ---- runtime -----------------------------------------------------------------
 FROM ruby:<%= @ruby_version %>-slim

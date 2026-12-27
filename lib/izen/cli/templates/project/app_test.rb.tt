@@ -10,5 +10,13 @@ class AppTest < Minitest::Test
 
     assert last_response.ok?
     assert_includes last_response.body, "Hello from <%= @title %>."
+    assert_includes last_response.body, Izen::Assets.path("application.css")
+  end
+
+  def test_serves_the_built_stylesheet
+    get Izen::Assets.path("application.css")
+
+    assert_equal 200, last_response.status
+    assert_includes last_response.content_type, "text/css"
   end
 end

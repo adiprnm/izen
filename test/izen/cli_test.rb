@@ -71,6 +71,9 @@ class CliTest < TestSupport::DatabaseTest
     assert File.file?(File.join(project, ".dockerignore"))
     assert File.file?(File.join(project, ".kamal", "secrets-common"))
     assert File.file?(File.join(project, "app", "layout.erb"))
+    assert File.file?(File.join(project, "assets", "application.css"))
+    assert File.file?(File.join(project, "assets", "application.js"))
+    assert File.file?(File.join(project, "public", "assets", "manifest.json"))
     assert File.file?(File.join(project, "test", "test_helper.rb"))
     assert File.file?(File.join(project, "test", "native_scenarios.rb"))
     assert File.file?(File.join(project, ".gitignore"))
@@ -82,6 +85,11 @@ class CliTest < TestSupport::DatabaseTest
       "CREATE TABLE IF NOT EXISTS rate_limits"
     assert File.directory?(File.join(project, "storage"))
     assert File.file?(File.join(project, "storage", "uploads", ".gitkeep"))
+    assert File.directory?(File.join(project, "public"))
+
+    layout = File.read(File.join(project, "app", "layout.erb"))
+    assert_includes layout, 'asset_path("application.css")'
+    assert_includes layout, 'asset_path("application.js")'
 
     storage = File.read(File.join(project, "config", "storage.yml"))
     assert_includes storage, "service: local"
@@ -99,6 +107,7 @@ class CliTest < TestSupport::DatabaseTest
     assert_includes gitignore, "/config/deploy*.yml"
     assert_includes gitignore, "!/config/deploy.native.yml"
     assert_includes gitignore, "/.kamal/"
+    assert_includes gitignore, "/public/assets/"
 
     deploy = File.read(File.join(project, "config", "deploy.yml"))
     assert_includes deploy, "service: blog"
@@ -120,10 +129,12 @@ class CliTest < TestSupport::DatabaseTest
     assert_includes dockerfile, "libsqlite3-dev"
     assert_includes dockerfile, "EXPOSE 3000"
     assert_includes dockerfile, "VOLUME /app/storage"
+    assert_includes dockerfile, "izen assets build"
 
     dockerignore = File.read(File.join(project, ".dockerignore"))
     assert_includes dockerignore, "storage/*.db"
     assert_includes dockerignore, ".env"
+    assert_includes dockerignore, "public/assets/"
 
     secrets = File.read(File.join(project, ".kamal", "secrets-common"))
     assert_includes secrets, "SESSION_SECRET=$SESSION_SECRET"
@@ -131,12 +142,14 @@ class CliTest < TestSupport::DatabaseTest
 
     readme = File.read(File.join(project, "README.md"))
     assert_includes readme, "## Deploy (Kamal)"
+    assert_includes readme, "## Assets"
     assert_includes readme, "blog_native_storage"
 
     agents = File.read(File.join(project, "AGENTS.md"))
     assert_includes agents, "# AGENTS.md"
     assert_includes agents, "# cli:module-routes"
     assert_includes agents, "izen module new"
+    assert_includes agents, "izen assets build"
 
     app = File.read(File.join(project, "app.rb"))
     assert_includes app, "class App < Izen::Application"
@@ -146,6 +159,8 @@ class CliTest < TestSupport::DatabaseTest
     rakefile = File.read(File.join(project, "Rakefile"))
     assert_includes rakefile, "task :verify"
     assert_includes rakefile, "izen/native/conformance"
+    assert_includes rakefile, "namespace :assets"
+    assert_includes File.read(File.join(project, "test", "test_helper.rb")), "Izen::Assets.build"
   ensure
     Izen.root = previous
     FileUtils.remove_entry(dir)
