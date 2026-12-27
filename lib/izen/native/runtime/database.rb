@@ -86,6 +86,9 @@ module Database
     def migrate!
       directory = File.dirname(path)
       Dir.mkdir(directory) unless File.directory?(directory)
+      # /health and the CRuby migration ledger read schema_migrations; the
+      # lowered schema.sql has only the application tables.
+      connection.execute_batch("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY);")
       connection.execute_batch(File.read("db/schema.sql"))
     end
 

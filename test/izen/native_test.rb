@@ -1,7 +1,10 @@
 # frozen_string_literal: true
 
 require_relative "../test_helper"
+require "json"
 require "rbconfig"
+require "socket"
+require "zlib"
 require "izen/native"
 
 # The generated Spinel project reopens top-level constants (`App`, `Base`,
@@ -33,7 +36,7 @@ class NativeTest < Minitest::Test
     asset_url = App.new.asset_path("application.css")
     check "asset path",      asset_url.start_with?("/assets/application-")
     served_asset = StaticFile.serve(Request.new("GET", asset_url, "", "", {}))
-    check "asset served",    !served_asset.nil? && served_asset.status == 200 && served_asset.body.include?("font-family")
+    check "asset served",    !served_asset.nil? && served_asset.status == 200 && served_asset.file? && File.read(served_asset.file_path).include?("font-family")
     index = req("GET", "/widgets").body
     check "index",           index.include?("Tambah data")
     check "layout raw",      index.include?("<h1>Widget</h1>")
@@ -161,7 +164,7 @@ class NativeTest < Minitest::Test
     check "url",       Storage.url(key) == "/uploads/#{key}"
 
     served = StaticFile.serve(Request.new("GET", "/uploads/#{key}", "", "", {}))
-    check "served", !served.nil? && served.status == 200 && served.body == "bytes"
+    check "served", !served.nil? && served.status == 200 && served.file? && File.read(served.file_path) == "bytes"
 
     check "delete", Storage.delete(key)
     check "gone",   !Storage.exist?(key)
@@ -513,7 +516,287 @@ class NativeTest < Minitest::Test
     end
   end
 
+  def test_server_handles_http_edge_cases
+    Dir.mktmpdir("izen-server") do |dir|
+      source  = scaffold_project(dir)
+      routes  = <<~RUBY
+        r.get("big") { "a" * 2048 }
+        r.get("boom") { raise "boom" }
+      RUBY
+      app_rb  = File.join(source, "app.rb")
+      File.write(app_rb, File.read(app_rb).sub("    # cli:module-routes\n", routes.gsub(/^/, "    ")))
+
+      out = File.join(dir, "native")
+      Izen::Native::Generator.new(source, out).run
+
+      asset_url  = JSON.parse(File.read(File.join(out, "public", "assets", "manifest.json")))["application.css"]
+      asset_body = File.read(File.join(out, "public", asset_url.delete_prefix("/")))
+      log_path   = File.join(dir, "server.log")
+      err_path   = File.join(dir, "server.err")
+
+      port = free_port
+      env  = {
+        "APP_ENV"            => "test",
+        "PORT"               => port.to_s,
+        "SESSION_SECRET"     => "server-test-secret-" * 4,
+        "APP_ENCRYPTION_KEY" => "server-test-key",
+        "HEADER_TIMEOUT"     => "1.0",
+        "KEEP_ALIVE_TIMEOUT" => "1.0",
+        "BODY_TIMEOUT"       => "2.0"
+      }
+      pid  = Process.spawn(
+        env,
+        RbConfig.ruby,
+        File.join(out, "bin", "serve.rb"),
+        chdir: out,
+        out:   log_path,
+        err:   err_path
+      )
+
+      begin
+        wait_for_port(port)
+
+        response = http_raw(port, "GET / HTTP/1.1\r\nHost: example.test\r\nConnection: close\r\n\r\n")
+        assert_equal 200, response[:status]
+        assert_includes response[:body], "Hello from Demo"
+        assert_equal "close", response[:headers]["connection"]
+
+        # One keep-alive socket: /health must have a single Content-Type even
+        # though the helper sets lowercase, a lowercase content-length body
+        # must be consumed, and the connection must stay usable afterwards.
+        socket = TCPSocket.new("127.0.0.1", port)
+        begin
+          socket.write("GET /health HTTP/1.1\r\nHost: x\r\n\r\n")
+          health = read_http_response(socket)
+          assert_equal 200, health[:status]
+          assert_includes health[:body], '"database":"ok"'
+          assert_equal "keep-alive", health[:headers]["connection"]
+          assert_equal 1, health[:raw_head].downcase.scan(/^content-type:/).length
+
+          socket.write(
+            "POST /nope HTTP/1.1\r\nHost: x\r\ncontent-length: 6\r\n" \
+            "Content-Type: application/x-www-form-urlencoded\r\n\r\nname=x"
+          )
+          post = read_http_response(socket)
+          assert_includes [ 403, 404 ], post[:status]
+
+          socket.write("GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+          again = read_http_response(socket)
+          assert_equal 200, again[:status]
+          assert_includes again[:body], "Hello from Demo"
+        ensure
+          socket.close
+        end
+
+        assert_equal 400, http_raw(port, "GARBAGE\r\n\r\n")[:status]
+        assert_equal 400, http_raw(port, "GET / HTTP/1.1\r\n\r\n")[:status]
+        assert_equal 505, http_raw(port, "GET / HTTP/2.0\r\nHost: x\r\n\r\n")[:status]
+        assert_equal 501,
+          http_raw(port, "POST / HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n")[:status]
+        assert_equal 413, http_raw(port, "POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 999999999\r\n\r\n")[:status]
+        assert_equal 431, http_raw(port, "GET / HTTP/1.1\r\nHost: x\r\nX-Big: #{'a' * 20_000}\r\n\r\n")[:status]
+
+        boom = http_raw(port, "GET /boom HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        assert_equal 500, boom[:status]
+        assert_includes boom[:body], "Internal Server Error"
+
+        gzipped = http_raw(port, "GET /big HTTP/1.1\r\nHost: x\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n")
+        assert_equal 200, gzipped[:status]
+        assert_equal "gzip", gzipped[:headers]["content-encoding"]
+        assert_equal "a" * 2048, Zlib.gunzip(gzipped[:body])
+
+        refused = http_raw(
+          port,
+          "GET /big HTTP/1.1\r\nHost: x\r\nAccept-Encoding: gzip;q=0\r\nConnection: close\r\n\r\n"
+        )
+        assert_equal 200, refused[:status]
+        assert_nil refused[:headers]["content-encoding"]
+        assert_equal "a" * 2048, refused[:body]
+
+        asset = http_raw(port, "GET #{asset_url} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        assert_equal 200, asset[:status]
+        assert_equal asset_body, asset[:body]
+        assert asset[:headers]["etag"]
+        assert_equal "bytes", asset[:headers]["accept-ranges"]
+
+        cached = http_raw(
+          port,
+          "GET #{asset_url} HTTP/1.1\r\nHost: x\r\n" \
+          "If-None-Match: #{asset[:headers]["etag"]}\r\nConnection: close\r\n\r\n"
+        )
+        assert_equal 304, cached[:status]
+
+        partial = http_raw(
+          port,
+          "GET #{asset_url} HTTP/1.1\r\nHost: x\r\nRange: bytes=0-4\r\nConnection: close\r\n\r\n"
+        )
+        assert_equal 206, partial[:status]
+        assert_equal "bytes 0-4/#{asset_body.bytesize}", partial[:headers]["content-range"]
+        assert_equal asset_body.byteslice(0, 5), partial[:body]
+
+        head_socket = TCPSocket.new("127.0.0.1", port)
+        begin
+          head_socket.write("HEAD #{asset_url} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+          head = read_http_response(head_socket, body_expected: false)
+          assert_equal 200, head[:status]
+          assert_equal asset_body.bytesize.to_s, head[:headers]["content-length"]
+          assert_equal "", head[:body]
+        ensure
+          head_socket.close
+        end
+
+        gzip_asset = http_raw(
+          port,
+          "GET #{asset_url} HTTP/1.1\r\nHost: x\r\nAccept-Encoding: gzip\r\nConnection: close\r\n\r\n"
+        )
+        assert_equal 200, gzip_asset[:status]
+        assert_equal "gzip", gzip_asset[:headers]["content-encoding"]
+        assert_includes gzip_asset[:headers]["vary"].to_s, "Accept-Encoding"
+        assert_equal asset_body, Zlib.gunzip(gzip_asset[:body])
+
+        slow = TCPSocket.new("127.0.0.1", port)
+        begin
+          slow.write("GET / HT")
+          timed = read_http_response(slow)
+          assert_equal 408, timed[:status]
+        ensure
+          slow.close
+        end
+
+        log    = File.read(log_path)
+        assert_includes log, "request method=GET path=/health status=200"
+        errors = File.read(err_path)
+        assert_includes errors, "request error: GET /boom: RuntimeError: boom"
+      ensure
+        stop_process(pid)
+      end
+    end
+  end
+
+  def test_client_ip_resolves_proxied_addresses
+    client_ip = File.expand_path("../../lib/izen/native/runtime/client_ip.rb", __dir__)
+    driver    = File.join(Dir.mktmpdir("izen-client-ip"), "driver.rb")
+    source    = <<~'RUBY'
+      ENV["TRUST_CLOUDFLARE"] = "0"
+      require "CLIENT_IP_PATH"
+
+      def check(label, condition)
+        puts("#{condition ? 'ok' : 'FAIL'} #{label}")
+        exit 1 unless condition
+      end
+
+      check "untrusted peer ignores xff",
+        ClientIp.call("REMOTE_ADDR" => "203.0.113.9", "HTTP_X_FORWARDED_FOR" => "198.51.100.1") == "203.0.113.9"
+      check "trusted proxy walks xff",
+        ClientIp.call("REMOTE_ADDR" => "127.0.0.1", "HTTP_X_FORWARDED_FOR" => "198.51.100.7, 10.0.0.1") == "198.51.100.7"
+      check "cloudflare header from trusted peer",
+        ClientIp.call("REMOTE_ADDR" => "127.0.0.1", "HTTP_CF_CONNECTING_IP" => "198.51.100.8") == "198.51.100.8"
+      check "trusted private network", ClientIp.trusted?("10.0.0.5") && !ClientIp.trusted?("203.0.113.9")
+      puts "ALL OK"
+    RUBY
+    File.write(driver, source.sub("CLIENT_IP_PATH", client_ip))
+
+    output = IO.popen([ RbConfig.ruby, driver ], err: [ :child, :out ], &:read)
+    assert_includes output, "ALL OK", "driver output:\n#{output}"
+  end
+
   private
+
+  def free_port
+    server = TCPServer.new("127.0.0.1", 0)
+    server.addr[1]
+  ensure
+    server&.close
+  end
+
+  def wait_for_port(port, timeout: 20)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + timeout
+    loop do
+      begin
+        TCPSocket.new("127.0.0.1", port).close
+        return
+      rescue SystemCallError
+        if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+          raise "native server did not start on port #{port}"
+        end
+
+        sleep 0.05
+      end
+    end
+  end
+
+  def stop_process(pid)
+    Process.kill("TERM", pid)
+    deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 10
+    loop do
+      result = Process.waitpid(pid, Process::WNOHANG)
+      return if result
+
+      if Process.clock_gettime(Process::CLOCK_MONOTONIC) > deadline
+        Process.kill("KILL", pid)
+        Process.waitpid(pid)
+        return
+      end
+      sleep 0.05
+    end
+  rescue Errno::ESRCH, Errno::ECHILD
+    nil
+  end
+
+  def http_raw(port, data)
+    socket = TCPSocket.new("127.0.0.1", port)
+    begin
+      socket.write(data)
+      read_http_response(socket, body_expected: !data.start_with?("HEAD "))
+    ensure
+      socket.close
+    end
+  end
+
+  def read_http_response(socket, timeout: 3, body_expected: true)
+    buffer   = "".dup
+    deadline = Time.now + timeout
+    until buffer.include?("\r\n\r\n")
+      remaining = deadline - Time.now
+      raise "timed out reading response header" if remaining <= 0
+      raise "timed out waiting for response" unless IO.select([ socket ], nil, nil, remaining)
+
+      chunk = socket.read_nonblock(16_384, exception: false)
+      if chunk.nil?
+        break
+      end
+      buffer << chunk if chunk.is_a?(String)
+    end
+
+    split = buffer.index("\r\n\r\n")
+    raise "malformed HTTP response: #{buffer.inspect}" if split.nil?
+
+    raw_head = buffer[0, split]
+    body     = buffer[(split + 4), buffer.bytesize - split - 4].to_s
+    lines    = raw_head.split("\r\n")
+    status   = lines.first.to_s.split(" ")[1].to_i
+    headers  = {}
+    lines[1..].to_a.each do |line|
+      key, value                 = line.split(":", 2)
+      headers[key.to_s.downcase] = value.to_s.strip
+    end
+
+    length = headers["content-length"].to_i
+    if body_expected && status != 304 && status != 204
+      while body.bytesize < length
+        remaining = deadline - Time.now
+        raise "timed out reading response body" if remaining <= 0
+        raise "timed out waiting for response body" unless IO.select([ socket ], nil, nil, remaining)
+
+        chunk = socket.read_nonblock(16_384, exception: false)
+        break if chunk.nil?
+
+        body << chunk if chunk.is_a?(String)
+      end
+    end
+
+    { status: status, headers: headers, body: body, raw_head: raw_head }
+  end
 
   # Exercises the runtime Request directly: a multipart form must expose
   # `_csrf`, honour `_method` and keep file parts (the settings-save bug).
@@ -548,6 +831,11 @@ class NativeTest < Minitest::Test
       "Content-Type: image/png",
       "",
       "PNGDATA",
+      "--#{boundary}",
+      'Content-Disposition: form-data; name="inline_blob"; filename="blob.bin"',
+      "Content-Type: application/octet-stream",
+      "",
+      "prefix--#{boundary}suffix",
       "--#{boundary}--",
       ""
     ].join("\r\n")
@@ -570,6 +858,8 @@ class NativeTest < Minitest::Test
     check "filename",     file.is_a?(Hash) && file[:filename] == "logo.png"
     check "type",         file.is_a?(Hash) && file[:type] == "image/png"
     check "content",      file.is_a?(Hash) && file[:tempfile].read == "PNGDATA"
+    inline = params["inline_blob"]
+    check "inline boundary", inline.is_a?(Hash) && inline[:tempfile].read == "prefix--#{boundary}suffix"
     puts "ALL OK"
   RUBY
 

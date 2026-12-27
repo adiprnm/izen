@@ -19,6 +19,7 @@ require_relative "runtime/request"
 require_relative "runtime/storage"
 require_relative "runtime/static_file"
 require_relative "runtime/flash"
+require_relative "runtime/client_ip"
 require_relative "runtime/helpers"
 require_relative "runtime/dotenv"
 require_relative "runtime/compat"
@@ -82,14 +83,19 @@ class App
   private
 
   def persist_session(request)
+    secure = request.scheme == "https" ? "; Secure" : ""
     if @session.empty?
       if request.cookie(SESSION_KEY)
-        @response["Set-Cookie"] = "#{SESSION_KEY}=; path=/; Max-Age=0; HttpOnly; SameSite=Lax"
+        @response["Set-Cookie"] = "#{SESSION_KEY}=; path=/; Max-Age=0; HttpOnly; SameSite=Lax#{secure}"
       end
     else
-      value                   = SessionCodec.encode(@session)
+      value = SessionCodec.encode(@session)
+      # Only re-send the cookie when it actually changed: an unchanged
+      # Set-Cookie on every response adds bytes and defeats shared caches.
+      return if request.cookie(SESSION_KEY) == value
+
       @response["Set-Cookie"] =
-        "#{SESSION_KEY}=#{value}; path=/; Max-Age=#{SESSION_MAX_AGE}; HttpOnly; SameSite=Lax"
+        "#{SESSION_KEY}=#{value}; path=/; Max-Age=#{SESSION_MAX_AGE}; HttpOnly; SameSite=Lax#{secure}"
     end
   end
 end

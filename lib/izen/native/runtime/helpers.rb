@@ -93,12 +93,20 @@ module Helpers
       "migration" => migration
     }
 
-    response["content-type"] = "application/json; charset=utf-8"
+    response["Content-Type"] = "application/json; charset=utf-8"
     response.status          = database == "ok" ? 200 : 503
     SessionCodec.generate_json(result)
   rescue StandardError => error
-    response["content-type"] = "application/json; charset=utf-8"
+    response["Content-Type"] = "application/json; charset=utf-8"
     response.status          = 503
     SessionCodec.generate_json({ "status" => "error", "database" => "error", "error" => error.class.name })
+  end
+
+  # The real client IP behind a reverse proxy (Kamal, Cloudflare, ...):
+  # honors CF-Connecting-IP when the edge is trusted and walks X-Forwarded-For
+  # behind a trusted proxy. Use this instead of request.ip for rate limiting
+  # and logging.
+  def client_ip
+    ClientIp.call(request.env)
   end
 end

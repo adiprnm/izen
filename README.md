@@ -554,6 +554,40 @@ scenarios deterministic. `rake native:verify` builds to `tmp/native-verify/`.
 A baseline assertion on the reference keeps the gem's own scenario honest (a
 wall of empty 200s cannot pass parity).
 
+### Native HTTP server
+
+The generated runtime ships its own small HTTP/1.1 server
+(`runtime/server.rb`) behind the Kamal proxy. It supports keep-alive, gzip
+(precompressed `.gz` assets and on-the-fly compression for text responses),
+static files with `ETag`/`If-None-Match`, single `Range` requests and `HEAD`,
+plus structured access-log lines on stdout (`request method=... path=...
+status=... duration_ms=... bytes=... ip=...`).
+
+Request handling is bounded so a slow or hostile client cannot exhaust the
+process:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `HEADER_TIMEOUT` | 5 s | time to send the request line and headers |
+| `BODY_TIMEOUT` | 30 s | time to send the request body |
+| `KEEP_ALIVE_TIMEOUT` | 5 s | idle time between keep-alive requests |
+| `WRITE_TIMEOUT` | 30 s | time to write one response |
+| `MAX_REQUEST_BYTES` | 25 MB | maximum declared `Content-Length` (413 above) |
+| `MAX_CONNECTIONS` | 256 | concurrent connections (503 above) |
+| `GRACE` | 5 s | shutdown drain before closing remaining sockets |
+
+Headers are capped at 16 KB / 100 headers (431), malformed requests get 400,
+unsupported HTTP versions 505, `Transfer-Encoding: chunked` is rejected with
+501 (clients must send `Content-Length`), and an exception in the app is
+logged with its backtrace and answered with 500 instead of dropping the
+connection. Shutdown is signal-driven: `stop!` only flips a flag, the accept
+loop polls with a short select timeout, and in-flight requests drain before
+remaining sockets are closed.
+
+Behind a proxy, use the `client_ip` helper (backed by the native `ClientIp`
+port, honouring `CF-Connecting-IP` when `TRUST_CLOUDFLARE=1` and
+`TRUSTED_PROXIES` CIDRs) instead of `request.ip`.
+
 ### Notes and limitations
 
 The generated runtime is written to Spinel's subset. A few non-obvious rules

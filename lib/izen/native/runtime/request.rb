@@ -17,15 +17,16 @@ end
 # Rack-lite request. Only the surface this app uses.
 class Request
   attr_accessor :response, :flash
-  attr_reader :headers
+  attr_reader :headers, :http_version
 
-  def initialize(method, path, query = "", body = "", headers = {})
-    @request_method        = method.to_s.upcase
-    @path_info             = path
-    @query_string          = query
-    @raw_body              = body
-    @headers               = {}
-    @env                   = {}
+  def initialize(method, path, query = "", body = "", headers = {}, http_version = "HTTP/1.1", remote_addr = nil)
+    @request_method         = method.to_s.upcase
+    @path_info              = path
+    @query_string           = query
+    @http_version           = http_version
+    @raw_body               = body
+    @headers                = {}
+    @env                    = {}
     headers.each do |key, value|
       name                                     = key.to_s.downcase
       @headers[name]                           = value
@@ -34,13 +35,15 @@ class Request
       # Roda/Rack, instead of falling back to a shared default.
       @env["HTTP_#{name.upcase.tr('-', '_')}"] = value
     end
-    @env["CONTENT_TYPE"]   = @headers["content-type"] if @headers["content-type"]
-    @env["CONTENT_LENGTH"] = @headers["content-length"] if @headers["content-length"]
-    @env["REQUEST_METHOD"] = @request_method
-    @env["PATH_INFO"]      = @path_info
-    @env["QUERY_STRING"]   = @query_string
-    @params                = nil
-    @body_io               = StringIO.new(body)
+    @env["CONTENT_TYPE"]    = @headers["content-type"] if @headers["content-type"]
+    @env["CONTENT_LENGTH"]  = @headers["content-length"] if @headers["content-length"]
+    @env["REQUEST_METHOD"]  = @request_method
+    @env["PATH_INFO"]       = @path_info
+    @env["QUERY_STRING"]    = @query_string
+    @env["SERVER_PROTOCOL"] = @http_version
+    @env["REMOTE_ADDR"]     = remote_addr.to_s if remote_addr
+    @params                 = nil
+    @body_io                = StringIO.new(body)
   end
 
   def request_method
@@ -192,16 +195,22 @@ class Request
     delimiter = boundary
     return if delimiter.nil? || delimiter.empty?
 
-    @raw_body.split("--#{delimiter}").each do |part|
+    # Prefix CRLF so the first boundary is also matched at a line start: a
+    # boundary inside binary content is only a delimiter when it begins a line.
+    body  = "\r\n#{@raw_body}"
+    parts = body.split("\r\n--#{delimiter}")
+    index = 0
+    while index < parts.length
+      part   = parts[index].to_s
+      index += 1
       next if part.empty? || part.start_with?("--")
 
-      part  = part[2, part.length].to_s if part.start_with?("\r\n")
+      part  = part[2, part.length - 2].to_s if part.start_with?("\r\n")
       split = part.index("\r\n\r\n")
       next if split.nil?
 
       raw_headers = part[0, split]
-      content     = part[(split + 4), part.length].to_s
-      content     = content[0, content.length - 2] if content.end_with?("\r\n")
+      content     = part[(split + 4), part.length - split - 4].to_s
 
       name = raw_headers[/name="([^"]*)"/, 1]
       next if name.nil? || name.empty?

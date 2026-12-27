@@ -3,6 +3,7 @@
 require "digest"
 require "fileutils"
 require "json"
+require "zlib"
 
 module Izen
   # A small asset pipeline: copy every file under `assets/` into
@@ -22,6 +23,11 @@ module Izen
     MANIFEST_NAME = "manifest.json"
     URL_PREFIX    = "/assets"
     DIGEST_LENGTH = 8
+
+    # Text assets that also get a precompressed `.gz` sibling next to the
+    # fingerprinted file so the native server can answer gzip without
+    # re-compressing on every request (see StaticFile).
+    COMPRESSIBLE_EXTENSIONS = %w[.css .js .mjs .svg .json .txt].freeze
 
     class MissingAsset < StandardError; end
 
@@ -56,6 +62,9 @@ module Izen
         target  = File.join(output, targets[relative])
         FileUtils.mkdir_p(File.dirname(target))
         File.binwrite(target, content)
+        if COMPRESSIBLE_EXTENSIONS.include?(File.extname(relative).downcase)
+          File.binwrite("#{target}.gz", Zlib.gzip(content, level: 6))
+        end
       end
 
       File.write(File.join(output, MANIFEST_NAME), "#{JSON.pretty_generate(manifest)}\n")

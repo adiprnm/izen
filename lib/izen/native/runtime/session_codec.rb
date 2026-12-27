@@ -26,6 +26,7 @@ module SessionCodec
 
     value = SecureRandom.hex(64)
     File.write(path, value)
+    File.chmod(0o600, path)
     value
   rescue SystemCallError
     nil
