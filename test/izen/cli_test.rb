@@ -59,6 +59,7 @@ class CliTest < TestSupport::DatabaseTest
     project = File.join(dir, "blog")
     assert File.file?(File.join(project, "Gemfile"))
     assert File.file?(File.join(project, "app.rb"))
+    assert File.file?(File.join(project, "routes.rb"))
     assert File.file?(File.join(project, "config.ru"))
     assert File.file?(File.join(project, "Rakefile"))
     assert File.file?(File.join(project, "AGENTS.md"))
@@ -153,8 +154,13 @@ class CliTest < TestSupport::DatabaseTest
 
     app = File.read(File.join(project, "app.rb"))
     assert_includes app, "class App < Izen::Application"
-    assert_includes app, "# cli:module-routes"
+    assert_includes app, 'require_relative "routes"'
     assert_includes app, "Izen.configure"
+
+    routes = File.read(File.join(project, "routes.rb"))
+    assert_includes routes, "class App"
+    assert_includes routes, "route do |r|"
+    assert_includes routes, "# cli:module-routes"
 
     rakefile = File.read(File.join(project, "Rakefile"))
     assert_includes rakefile, "task :verify"

@@ -377,7 +377,8 @@ fragment].include?(node.name) && node.arguments
       end
 
       def route_block
-        source = File.read(File.join(root, "app.rb"))
+        path   = File.file?(File.join(root, "routes.rb")) ? File.join(root, "routes.rb") : File.join(root, "app.rb")
+        source = File.read(path)
         tree   = Prism.parse(source).value
         block  = nil
         Node.walk(tree) do |node|

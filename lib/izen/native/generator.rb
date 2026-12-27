@@ -541,6 +541,10 @@ module Izen
       def rewrite_app_requires
         @an.app_requires.filter_map do |line|
           next if dropped_require?(line)
+          # The generated runtime embeds the route block itself (compiled to
+          # generated/routes.rb); the source app.rb only requires routes.rb for
+          # CRuby.
+          next if line.match?(/^require_relative\s+(["'])\.?\/?routes(\.rb)?\1/)
 
           line.sub(/^require_relative\s+(["'])(.+?)\1/) { "require_relative #{$1}../#{$2}#{$1}" }
         end.uniq

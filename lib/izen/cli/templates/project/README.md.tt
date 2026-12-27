@@ -19,7 +19,8 @@ bundle exec izen dev
 
 | Path | Purpose |
 |---|---|
-| `app.rb` | Roda application (routes live here) |
+| `app.rb` | Izen application setup (helpers, configuration) |
+| `routes.rb` | Route table (`route do |r| ... end`) |
 | `app/` | Domain modules (`model`, `contract`, `repository`, `controller`, colocated views) |
 | `app/layout.erb` | Shared ERB layout |
 | `assets/` | Source stylesheets/scripts, fingerprinted into `public/assets/` |

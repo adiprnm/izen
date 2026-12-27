@@ -77,10 +77,18 @@ production:
 ## The application class
 
 `Izen::Application` is a Roda subclass that wires up the pieces every app
-needs. Subclass it and declare your routes:
+needs. `izen new` splits the application setup (`app.rb`) from its routes
+(`routes.rb`, required by `app.rb`):
 
 ```ruby
+# app.rb
 class App < Izen::Application
+end
+
+require_relative "routes"
+
+# routes.rb
+class App
   route do |r|
     r.root { view("home") }
   end
@@ -412,7 +420,7 @@ izen migration status                  # show applied/pending migrations
 izen module new post title:string body:text    # scaffold a domain module
 ```
 
-`izen new` writes a runnable Roda + SQLite skeleton: `app.rb`, `config.ru`,
+`izen new` writes a runnable Roda + SQLite skeleton: `app.rb`, `routes.rb`, `config.ru`,
 `config/database.yaml`, `config/storage.yml`, `app/layout.erb`,
 `assets/application.css`, `assets/application.js`, `Rakefile`,
 `README.md`,
@@ -432,7 +440,8 @@ into a non-empty directory or `--no-test` to skip the test files.
 
 `izen module new` writes
 `app/<name>/{model,contract,repository,controller}.rb`, colocated tests and
-views (`app/<name>/<view>.erb`), a migration and a route entry in `app.rb`. The
+views (`app/<name>/<view>.erb`), a migration and a route entry in `routes.rb`
+(or `app.rb` for older projects). The
 module name is **singular** (`post`, `blog_post`): the namespace and directory
 use it as-is, while the SQL table and the routes are **plural** (`posts`,
 `blog_posts`) — the generator pluralises for you. Passing a plural name aborts
@@ -469,7 +478,7 @@ in a Spinel-compatible subset; only the metaprogrammed DSLs are lowered:
 | `attribute :x, T, required:, default:` | explicit readers + `self.attributes` spec |
 | `params { required/optional }` | `self.fields` spec |
 | `rule { ... }` | `rules` method |
-| `route do \|r\| ... end` | explicit `if`/`return` dispatcher |
+| `route do \|r\| ... end` (in `routes.rb`, or `app.rb`) | explicit `if`/`return` dispatcher |
 | `app/**/*.erb` | precompiled Ruby (Erubi codegen, byte-identical to Tilt) |
 | `Repository#model_class` | static `to_model`/`to_models` per repository |
 

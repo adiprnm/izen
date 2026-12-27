@@ -364,9 +364,9 @@ class NativeTest < Minitest::Test
 
   def test_compiles_string_and_multi_segment_route_params
     Dir.mktmpdir("izen-native") do |dir|
-      source = scaffold_project(dir, with_module: false)
-      app_rb = File.join(source, "app.rb")
-      routes = <<~RUBY
+      source    = scaffold_project(dir, with_module: false)
+      routes_rb = File.join(source, "routes.rb")
+      routes    = <<~RUBY
         r.on "pages" do
           r.is String do |slug|
             "page:\#{slug}"
@@ -376,8 +376,8 @@ class NativeTest < Minitest::Test
           "token:\#{token}"
         end
       RUBY
-      File.write(app_rb, File.read(app_rb).sub("    # cli:module-routes\n", routes))
-      out    = File.join(dir, "native")
+      File.write(routes_rb, File.read(routes_rb).sub("    # cli:module-routes\n", routes))
+      out       = File.join(dir, "native")
 
       Izen::Native::Generator.new(source, out).run
 
@@ -518,13 +518,13 @@ class NativeTest < Minitest::Test
 
   def test_server_handles_http_edge_cases
     Dir.mktmpdir("izen-server") do |dir|
-      source  = scaffold_project(dir)
-      routes  = <<~RUBY
+      source    = scaffold_project(dir)
+      routes    = <<~RUBY
         r.get("big") { "a" * 2048 }
         r.get("boom") { raise "boom" }
       RUBY
-      app_rb  = File.join(source, "app.rb")
-      File.write(app_rb, File.read(app_rb).sub("    # cli:module-routes\n", routes.gsub(/^/, "    ")))
+      routes_rb = File.join(source, "routes.rb")
+      File.write(routes_rb, File.read(routes_rb).sub("    # cli:module-routes\n", routes.gsub(/^/, "    ")))
 
       out = File.join(dir, "native")
       Izen::Native::Generator.new(source, out).run

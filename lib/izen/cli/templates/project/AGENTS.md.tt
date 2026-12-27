@@ -30,7 +30,8 @@ bundle exec izen native build                     # compile one native binary (S
 
 | Path | Purpose |
 |---|---|
-| `app.rb` | Roda application, requires `app/*/*.rb` and declares routes |
+| `app.rb` | Izen application setup; requires `app/*/*.rb` and `routes.rb` |
+| `routes.rb` | Route table (`route do |r| ... end`) |
 | `app/<module>/` | A domain module: model, contract, repository, controller, views, colocated tests |
 | `app/layout.erb` | Shared ERB layout |
 | `assets/` | Source stylesheets/scripts, built into `public/assets/` |
@@ -94,7 +95,7 @@ without changing callers; S3 credentials belong in the `S3_*` env vars.
 
 ### Routes
 
-Routes are declared in `app.rb` inside the `route` block. `izen module new`
+Routes are declared in `routes.rb` inside the `route` block. `izen module new`
 inserts the module's routes just above the `# cli:module-routes` marker, so
 leave that marker in place.
 

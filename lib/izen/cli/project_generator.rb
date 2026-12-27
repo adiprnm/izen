@@ -10,8 +10,9 @@ require_relative "../assets"
 
 module Izen
   module Cli
-    # Scaffolds a brand new Izen project: a Roda app, a database config, the
-    # app/migrations/storage directories and the usual project files.
+    # Scaffolds a brand new Izen project: an application, routes file, database
+    # config, the app/migrations/storage directories and the usual project
+    # files.
     #
     #   Cli::ProjectGenerator.new("blog").call
     #
@@ -27,6 +28,7 @@ module Izen
         "Dockerfile"                                    => "Dockerfile.tt",
         ".dockerignore"                                 => "dockerignore.tt",
         "app.rb"                                        => "app.rb.tt",
+        "routes.rb"                                     => "routes.rb.tt",
         "config.ru"                                     => "config.ru.tt",
         "Rakefile"                                      => "Rakefile.tt",
         "README.md"                                     => "README.md.tt",

@@ -9,7 +9,8 @@ require_relative "inflector"
 module Izen
   module Cli
     # Scaffolds a domain module: app files, colocated tests, colocated views
-    # (`app/<name>/<view>.erb`), a migration and a route entry in app.rb.
+    # (`app/<name>/<view>.erb`), a migration and a route entry in routes.rb
+    # (falling back to app.rb for older projects).
     #
     # The module name is **singular** (`post`, `blog_post`): the namespace,
     # directory and views use it as-is, while the SQL table and the routes are
@@ -127,17 +128,18 @@ module Izen
       # --- routes ------------------------------------------------------------
 
       def add_routes
-        path   = File.join(@root, "app.rb")
-        source = File.read(path)
+        relative = File.exist?(File.join(@root, "routes.rb")) ? "routes.rb" : "app.rb"
+        path     = File.join(@root, relative)
+        source   = File.read(path)
 
         if source.include?("r.on \"#{@plural}\" do")
-          puts Style.skipped("routes (/#{@plural} already registered in app.rb)")
+          puts Style.skipped("routes (/#{@plural} already registered in #{relative})")
           return
         end
 
         marker = source.index(ROUTES_MARKER)
         unless marker
-          puts Style.warning("could not find #{ROUTES_MARKER.inspect} in app.rb; add these routes manually:")
+          puts Style.warning("could not find #{ROUTES_MARKER.inspect} in #{relative}; add these routes manually:")
           puts routes_snippet
           return
         end
@@ -146,7 +148,7 @@ module Izen
         line_start = line_start ? line_start + 1 : 0
         source.insert(line_start, "#{routes_snippet}\n")
         File.write(path, source)
-        puts Style.updated("app.rb (added /#{@plural} routes)")
+        puts Style.updated("#{relative} (added /#{@plural} routes)")
       end
 
       def routes_snippet
