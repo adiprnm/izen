@@ -454,6 +454,10 @@ izen migration status                  # show applied/pending migrations
 izen module new post title:string body:text    # scaffold a domain module
 ```
 
+Use these CLI commands instead of creating their files by hand — most
+importantly `izen module new` (module names are **singular**; the table and
+routes are generated plural) and `izen migration generate`.
+
 `izen new` writes a runnable Roda + SQLite skeleton: `app.rb`, `routes.rb`, `config.ru`,
 `config/database.yaml`, `config/storage.yml`, `app/layout.erb`,
 `assets/application.css`, `assets/application.js`, `Rakefile`,

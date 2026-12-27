@@ -26,6 +26,22 @@ bundle exec izen native build                     # compile one native binary (S
 
 `APP_ENV` selects the environment (defaults to `development`; tests use `test`).
 
+## Scaffolding
+
+**Create files with the `izen` CLI, never by hand.** Run `bundle exec izen` for
+the full list and use the command for whatever it provides before writing a
+file directly:
+
+- `bundle exec izen module new NAME ...` — a domain module, its migration and
+  routes. `NAME` is singular (`post`, `blog_post`); the table and routes are
+  generated plural.
+- `bundle exec izen migration generate NAME` — an empty up/down migration pair.
+- `bundle exec izen assets build` — fingerprints `assets/` into `public/assets/`.
+- `bundle exec izen new NAME` — a new project.
+- `bundle exec izen native generate` — the Spinel `spin` project.
+
+Edit or extend the generated files afterwards; do not re-create them by hand.
+
 ## Layout
 
 | Path | Purpose |
@@ -115,6 +131,9 @@ Minitest. Colocate `*_test.rb` with the module under `app/<module>/`.
 
 ## Rules
 
+- **Generate with the CLI.** New modules, migrations, assets and projects come
+  from the `izen` commands above, not hand-written files. Module names are
+  singular.
 - **No autoloader.** `app.rb` requires every `app/*/*.rb` file (skipping
   `*_test.rb`). New modules under `app/` are picked up automatically; code in a
   new top-level directory is not.
