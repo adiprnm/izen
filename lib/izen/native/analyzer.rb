@@ -382,7 +382,10 @@ fragment].include?(node.name) && node.arguments
         tree   = Prism.parse(source).value
         block  = nil
         Node.walk(tree) do |node|
-          if node.is_a?(Prism::CallNode) && node.name == :route && node.receiver.nil?
+          next unless node.is_a?(Prism::CallNode) && node.name == :route
+
+          receiver = node.receiver
+          if receiver.nil? || Node.constant_name(receiver).to_s == "App"
             block = node.block
           end
         end

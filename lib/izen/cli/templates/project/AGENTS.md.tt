@@ -31,7 +31,7 @@ bundle exec izen native build                     # compile one native binary (S
 | Path | Purpose |
 |---|---|
 | `app.rb` | Izen application setup; requires `app/*/*.rb` and `routes.rb` |
-| `routes.rb` | Route table (`route do |r| ... end`) |
+| `routes.rb` | Route table (`App.route do |r| ... end`) |
 | `app/<module>/` | A domain module: model, contract, repository, controller, views, colocated tests |
 | `app/layout.erb` | Shared ERB layout |
 | `assets/` | Source stylesheets/scripts, built into `public/assets/` |

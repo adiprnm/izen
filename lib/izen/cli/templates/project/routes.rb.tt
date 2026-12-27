@@ -1,16 +1,14 @@
 # frozen_string_literal: true
 
-class App
-  route do |r|
-    # Liveness/readiness probe: JSON with the database status and latest
-    # migration. Point the Kamal healthcheck and any monitor at it.
-    r.get("health") { health }
+App.route do |r|
+  # Liveness/readiness probe: JSON with the database status and latest
+  # migration. Point the Kamal healthcheck and any monitor at it.
+  r.get("health") { health }
 
-    r.root do
-      "Hello from <%= @title %>."
-    end
-
-    # Generated module routes are inserted below this marker.
-    # cli:module-routes
+  r.root do
+    "Hello from <%= @title %>."
   end
+
+  # Generated module routes are inserted below this marker.
+  # cli:module-routes
 end

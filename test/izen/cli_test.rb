@@ -158,8 +158,7 @@ class CliTest < TestSupport::DatabaseTest
     assert_includes app, "Izen.configure"
 
     routes = File.read(File.join(project, "routes.rb"))
-    assert_includes routes, "class App"
-    assert_includes routes, "route do |r|"
+    assert_includes routes, "App.route do |r|"
     assert_includes routes, "# cli:module-routes"
 
     rakefile = File.read(File.join(project, "Rakefile"))

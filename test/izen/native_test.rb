@@ -376,7 +376,7 @@ class NativeTest < Minitest::Test
           "token:\#{token}"
         end
       RUBY
-      File.write(routes_rb, File.read(routes_rb).sub("    # cli:module-routes\n", routes))
+      File.write(routes_rb, File.read(routes_rb).sub("  # cli:module-routes\n", routes))
       out       = File.join(dir, "native")
 
       Izen::Native::Generator.new(source, out).run
@@ -524,7 +524,7 @@ class NativeTest < Minitest::Test
         r.get("boom") { raise "boom" }
       RUBY
       routes_rb = File.join(source, "routes.rb")
-      File.write(routes_rb, File.read(routes_rb).sub("    # cli:module-routes\n", routes.gsub(/^/, "    ")))
+      File.write(routes_rb, File.read(routes_rb).sub("  # cli:module-routes\n", routes.gsub(/^/, "  ")))
 
       out = File.join(dir, "native")
       Izen::Native::Generator.new(source, out).run

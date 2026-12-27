@@ -88,10 +88,8 @@ end
 require_relative "routes"
 
 # routes.rb
-class App
-  route do |r|
-    r.root { view("home") }
-  end
+App.route do |r|
+  r.root { view("home") }
 end
 ```
 

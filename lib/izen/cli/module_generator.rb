@@ -146,13 +146,25 @@ module Izen
 
         line_start = source[0...marker].rindex("\n")
         line_start = line_start ? line_start + 1 : 0
-        source.insert(line_start, "#{routes_snippet}\n")
+        indent     = source[line_start...marker]
+        source.insert(line_start, "#{indent_routes_snippet(indent)}\n")
         File.write(path, source)
         puts Style.updated("#{relative} (added /#{@plural} routes)")
       end
 
       def routes_snippet
         render("routes.rb.tt").chomp
+      end
+
+      # Align the module's route snippet with the marker's indentation: two
+      # spaces inside `App.route do |r|` in routes.rb, four in legacy app.rb
+      # files whose marker sits inside a class/route block.
+      def indent_routes_snippet(indent)
+        lines = routes_snippet.split("\n")
+        base  = lines.reject(&:empty?).map { |line| line[/\A */].length }.min || 0
+        lines.map do |line|
+          line.empty? ? line : "#{indent}#{line[base, line.length - base]}"
+        end.join("\n")
       end
 
       # --- template helpers --------------------------------------------------
