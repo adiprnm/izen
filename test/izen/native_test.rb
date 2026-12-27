@@ -742,7 +742,6 @@ class NativeTest < Minitest::Test
     client_ip = File.expand_path("../../lib/izen/native/runtime/client_ip.rb", __dir__)
     driver    = File.join(Dir.mktmpdir("izen-client-ip"), "driver.rb")
     source    = <<~'RUBY'
-      ENV["TRUST_CLOUDFLARE"] = "0"
       require "CLIENT_IP_PATH"
 
       def check(label, condition)
@@ -754,8 +753,8 @@ class NativeTest < Minitest::Test
         ClientIp.call("REMOTE_ADDR" => "203.0.113.9", "HTTP_X_FORWARDED_FOR" => "198.51.100.1") == "203.0.113.9"
       check "trusted proxy walks xff",
         ClientIp.call("REMOTE_ADDR" => "127.0.0.1", "HTTP_X_FORWARDED_FOR" => "198.51.100.7, 10.0.0.1") == "198.51.100.7"
-      check "cloudflare header from trusted peer",
-        ClientIp.call("REMOTE_ADDR" => "127.0.0.1", "HTTP_CF_CONNECTING_IP" => "198.51.100.8") == "198.51.100.8"
+      check "cloudflare header is ignored",
+        ClientIp.call("REMOTE_ADDR" => "127.0.0.1", "HTTP_CF_CONNECTING_IP" => "198.51.100.8") == "127.0.0.1"
       check "trusted private network", ClientIp.trusted?("10.0.0.5") && !ClientIp.trusted?("203.0.113.9")
       puts "ALL OK"
     RUBY

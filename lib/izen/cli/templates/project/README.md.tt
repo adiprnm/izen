@@ -76,8 +76,9 @@ end
 
 Behind a reverse proxy (Kamal's proxy, Cloudflare, ...) use `client_ip` instead
 of `request.ip`, which would otherwise be the proxy's address. Set
-`TRUST_CLOUDFLARE=1` (only when the origin is reachable *only* through
-Cloudflare) and/or `TRUSTED_PROXIES` (comma-separated CIDRs) in the environment.
+`TRUSTED_PROXIES` (comma-separated CIDRs) in the environment to add your own
+trusted proxies; Cloudflare ranges are already included and
+`CF-Connecting-IP` is never trusted.
 
 ## Tests
 

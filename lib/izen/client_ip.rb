@@ -1,104 +1,237 @@
 # frozen_string_literal: true
 
-require "ipaddr"
-require "rack/request"
-
 module Izen
-  # Resolves the real client IP when the app sits behind a reverse proxy
-  # (Kamal's proxy, Cloudflare, an ingress, ...).
-  #
-  # `Rack::Request#ip` already walks `Forwarded` / `X-Forwarded-For` when the
-  # immediate peer (`REMOTE_ADDR`) is a trusted proxy, but it stops at the first
-  # *public* proxy address — which is exactly what Cloudflare's edge is. So
-  # behind Cloudflare it returns the Cloudflare IP, not the visitor. Cloudflare
-  # sets `CF-Connecting-IP` to the visitor address and overwrites any value a
-  # client sends, so that header is the reliable source once you trust the edge.
-  #
-  #   Izen::ClientIP.call(request.env)
-  #
-  # Resolution order:
-  #
-  #   1. `CF-Connecting-IP` when Cloudflare is trusted (`TRUST_CLOUDFLARE=1`) or
-  #      the peer is in `trusted_proxies`;
-  #   2. the rightmost non-trusted address in `Forwarded`/`X-Forwarded-For` when
-  #      the peer is a trusted proxy;
-  #   3. the peer address.
-  #
-  # Trusted proxies default to loopback and the private ranges (so a directly
-  # reachable app ignores a forged `X-Forwarded-For`); extend or replace them
-  # with the comma-separated `TRUSTED_PROXIES` env var (CIDRs).
-  #
-  # Only set `TRUST_CLOUDFLARE=1` when the origin is reachable *only* through
-  # Cloudflare (firewall it to Cloudflare's IP ranges); otherwise a direct
-  # client could forge `CF-Connecting-IP`.
+  # Resolves the visitor IP through a trusted reverse-proxy chain:
+  # Cloudflare -> kamal-proxy -> app. X-Forwarded-For is walked from the right,
+  # skipping loopback, private and Cloudflare ranges plus any extra CIDRs in
+  # TRUSTED_PROXIES. CF-Connecting-IP is never trusted: a caller that reaches the
+  # origin directly can set it to anything, while the rightmost XFF entry is
+  # written by a trusted hop.
   module ClientIP
-    CLOUDFLARE_HEADER = "HTTP_CF_CONNECTING_IP"
-
-    DEFAULT_TRUSTED_PROXIES = %w[
-      127.0.0.0/8
-      ::1/128
-      10.0.0.0/8
-      172.16.0.0/12
-      192.168.0.0/16
-      fc00::/7
+    DEFAULT_TRUSTED_CIDRS = [
+      "127.0.0.0/8",
+      "::1/128",
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "fc00::/7",
+      "fe80::/10",
+      # Cloudflare IPv4.
+      "173.245.48.0/20",
+      "103.21.244.0/22",
+      "103.22.200.0/22",
+      "103.31.4.0/22",
+      "141.101.64.0/18",
+      "108.162.192.0/18",
+      "190.93.240.0/20",
+      "188.114.96.0/20",
+      "197.234.240.0/22",
+      "198.41.128.0/17",
+      "162.158.0.0/15",
+      "104.16.0.0/13",
+      "104.24.0.0/14",
+      "172.64.0.0/13",
+      "131.0.72.0/22",
+      # Cloudflare IPv6.
+      "2400:cb00::/32",
+      "2606:4700::/32",
+      "2803:f800::/32",
+      "2405:b500::/32",
+      "2405:8100::/32",
+      "2a06:98c0::/29",
+      "2c0f:f248::/32"
     ].freeze
 
-    class << self
-      def trusted_proxies
-        @trusted_proxies ||= parse(ENV["TRUSTED_PROXIES"]) || DEFAULT_TRUSTED_PROXIES.map { |cidr| IPAddr.new(cidr) }
+    module_function
+
+    # Accepts a Rack env hash (the caller passes request.env).
+    def call(env)
+      resolve(env)
+    end
+
+    def resolve(env)
+      unless env.is_a?(Hash)
+        return ""
       end
 
-      attr_writer :trusted_proxies
+      peer = normalize_ip(env["REMOTE_ADDR"].to_s)
+      # The native runtime has no socket peer exposed; treat the local server as
+      # the trusted hop so X-Forwarded-For still resolves behind kamal-proxy.
+      peer = "127.0.0.1" if peer.empty?
 
-      def trust_cloudflare?
-        return @trust_cloudflare unless @trust_cloudflare.nil?
-
-        ENV["TRUST_CLOUDFLARE"] == "1"
+      unless trusted?(peer)
+        return peer
       end
 
-      attr_writer :trust_cloudflare
+      forwarded = forwarded_for(env)
+      index     = forwarded.length - 1
+      while index >= 0
+        candidate = forwarded[index]
+        return candidate unless trusted?(candidate)
+        index    -= 1
+      end
+      return forwarded.first if forwarded.length > 0
+      peer
+    end
 
-      def call(env)
-        peer = presence(env["REMOTE_ADDR"]).to_s
+    def forwarded_for(env)
+      raw = env["HTTP_X_FORWARDED_FOR"].to_s
+      raw = forwarded_header(env) if raw.strip.empty?
+      return [] if raw.strip.empty?
 
-        if (trust_cloudflare? || trusted?(peer)) && (cloudflare = presence(env[CLOUDFLARE_HEADER]))
-          return cloudflare
+      out = []
+      raw.split(",").each do |part|
+        value = normalize_ip(part.to_s)
+        next if value.empty? || value.downcase == "unknown"
+        out << value
+      end
+      out
+    end
+
+    # Standard Forwarded header fallback: for=<client>, for=<proxy>.
+    def forwarded_header(env)
+      raw = env["HTTP_FORWARDED"].to_s
+      return "" if raw.strip.empty?
+
+      values = []
+      raw.split(",").each do |entry|
+        value = ""
+        entry.split(";").each do |part|
+          pair  = part.strip
+          next unless pair.downcase.start_with?("for=")
+          value = pair[4, pair.length].to_s
+          break
         end
+        if value.start_with?('"') && value.end_with?('"') && value.length >= 2
+          value = value[1, value.length - 2]
+        end
+        values << value unless value.empty?
+      end
+      values.join(",")
+    end
 
-        return peer unless trusted?(peer)
+    def normalize_ip(value)
+      text = value.to_s.strip
+      return "" if text.empty?
 
-        forwarded = Array(Rack::Request.new(env).forwarded_for)
-        forwarded.reverse_each { |ip| return ip unless trusted?(ip) }
-        forwarded.first || peer
+      if text.start_with?("[")
+        close = text.index("]")
+        return text[1, close - 1] if close
+        return ""
       end
 
-      # Whether +ip+ falls in the trusted-proxy ranges.
-      def trusted?(ip)
-        address = IPAddr.new(ip.to_s)
-        trusted_proxies.any? { |network| network.include?(address) }
-      rescue IPAddr::Error
-        false
+      # IPv4 with :port (single colon, dotted quad).
+      if text.include?(".") && text.split(":").length == 2
+        text = text.split(":", 2).first.to_s
+      elsif !text.include?(".") && text.include?(":") && text.split(":").length == 2
+        # hostname:port is not an IP; leave it to parse_ip (returns nil).
+        text = text
       end
 
-      # Drops the memoized config (tests / APP_ENV changes).
-      def reset!
-        @trusted_proxies  = nil
-        @trust_cloudflare = nil
+      if text.include?("%")
+        text = text.split("%", 2).first.to_s
+      end
+      text
+    end
+
+    def trusted?(value)
+      parsed          = parse_ip(value)
+      return false unless parsed
+      family, address = parsed
+      trusted_networks.each do |network|
+        family_cidr, base, prefix = network
+        next unless family_cidr == family
+        bits  = family == 4 ? 32 : 128
+        shift = bits - prefix
+        return true if (address >> shift) == (base >> shift)
+      end
+      false
+    end
+
+    def trusted_networks
+      extra = ENV["TRUSTED_PROXIES"].to_s.strip
+      if @trusted_networks && @trusted_env == extra
+        return @trusted_networks
       end
 
-      private
-
-      def parse(value)
-        return nil if value.to_s.strip.empty?
-
-        value.split(",").map { |cidr| IPAddr.new(cidr.strip) }
-      rescue IPAddr::Error
-        nil
+      raw = DEFAULT_TRUSTED_CIDRS.dup
+      extra.split(",").each do |part|
+        cidr = part.to_s.strip
+        raw << cidr unless cidr.empty?
       end
-
-      def presence(value)
-        value.to_s.strip.empty? ? nil : value.to_s.strip
+      networks = []
+      raw.each do |cidr|
+        parsed = parse_cidr(cidr)
+        networks << parsed if parsed
       end
+      @trusted_env      = extra
+      @trusted_networks = networks
+    end
+
+    def reset!
+      @trusted_env      = nil
+      @trusted_networks = nil
+    end
+
+    def parse_cidr(cidr)
+      parts        = cidr.to_s.strip.split("/", 2)
+      parsed       = parse_ip(parts[0].to_s)
+      return nil unless parsed
+      family, base = parsed
+      bits         = family == 4 ? 32 : 128
+      prefix       = parts.length == 2 ? parts[1].to_i : bits
+      return nil if prefix < 0 || prefix > bits
+      [ family, base, prefix ]
+    end
+
+    # Returns [4|6, integer address] or nil.
+    def parse_ip(value)
+      text = value.to_s.strip
+      return nil if text.empty?
+      if text.include?(".")
+        parse_ipv4(text)
+      else
+        parse_ipv6(text)
+      end
+    end
+
+    def parse_ipv4(text)
+      parts = text.split(".", -1)
+      return nil unless parts.length == 4
+      value = 0
+      parts.each do |part|
+        return nil unless part.match?(/\A\d{1,3}\z/)
+        octet = part.to_i
+        return nil if octet > 255
+        value = (value << 8) | octet
+      end
+      [ 4, value ]
+    end
+
+    def parse_ipv6(text)
+      return nil unless text.include?(":")
+      halves = text.split("::", -1)
+      return nil if halves.length > 2
+
+      head   = halves[0].to_s.empty? ? [] : halves[0].split(":")
+      tail   = halves.length == 2 ? (halves[1].to_s.empty? ? [] : halves[1].split(":")) : []
+      groups = head + tail
+      return nil if groups.length > 8
+      if halves.length == 2
+        missing = 8 - groups.length
+        return nil if missing < 1
+        middle  = Array.new(missing, "0")
+        head    = head + middle
+      else
+        return nil unless groups.length == 8
+        head = groups
+      end
+      value = 0
+      head.each do |group|
+        return nil unless group.match?(/\A[0-9a-fA-F]{1,4}\z/)
+        value = (value << 16) | group.to_i(16)
+      end
+      [ 6, value ]
     end
   end
 end

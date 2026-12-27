@@ -194,15 +194,14 @@ end
 app is behind a reverse proxy, and behind Cloudflare it stops at the Cloudflare
 edge (a public IP). Use `Izen::ClientIP` (via `#client_ip`) instead:
 
-- it honors `CF-Connecting-IP` when Cloudflare is trusted (`TRUST_CLOUDFLARE=1`)
-  or the peer is in `trusted_proxies`;
-- otherwise it walks `Forwarded`/`X-Forwarded-For` from the right, trusting only
-  configured proxies (loopback + private ranges by default, so a directly
-  reachable app ignores a forged header).
+- it walks `X-Forwarded-For` from the right, skipping loopback, private and
+  Cloudflare CIDRs plus any extra CIDRs in `TRUSTED_PROXIES`;
+- `CF-Connecting-IP` is never trusted: a caller that reaches the origin
+  directly can forge it, while the rightmost XFF hop is written by a trusted
+  proxy.
 
-Set `TRUSTED_PROXIES` (comma-separated CIDRs) to add your own proxies, and only
-set `TRUST_CLOUDFLARE=1` when the origin is reachable **only** through
-Cloudflare (firewall it to Cloudflare's IP ranges).
+Set `TRUSTED_PROXIES` (comma-separated CIDRs) to add your own proxies to the
+default trusted ranges.
 
 **CSRF and view helpers.** `Izen::Application` includes `Izen::Helpers`, the
 same helper module the native runtime ships. Call `verify_csrf!(r)` at the top
@@ -632,8 +631,8 @@ loop polls with a short select timeout, and in-flight requests drain before
 remaining sockets are closed.
 
 Behind a proxy, use the `client_ip` helper (backed by the native `ClientIp`
-port, honouring `CF-Connecting-IP` when `TRUST_CLOUDFLARE=1` and
-`TRUSTED_PROXIES` CIDRs) instead of `request.ip`.
+port, walking `X-Forwarded-For` over trusted/Cloudflare CIDRs and ignoring
+`CF-Connecting-IP`) instead of `request.ip`.
 
 ### Notes and limitations
 

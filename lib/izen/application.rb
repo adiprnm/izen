@@ -216,9 +216,9 @@ module Izen
     end
 
     # The real client IP behind a reverse proxy (Kamal, Cloudflare, ...). Uses
-    # Izen::ClientIP, which honors `CF-Connecting-IP` when the edge is trusted
-    # and otherwise walks `X-Forwarded-For` behind a trusted proxy. Use this
-    # instead of `request.ip` for rate limiting and logging.
+    # Izen::ClientIP, which walks `X-Forwarded-For` from the right, skipping
+    # trusted proxy ranges, and never trusts the forgeable `CF-Connecting-IP`
+    # header. Use this instead of `request.ip` for rate limiting and logging.
     def client_ip
       Izen::ClientIP.call(request.env)
     end
