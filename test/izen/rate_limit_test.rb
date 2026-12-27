@@ -37,4 +37,13 @@ class RateLimitTest < TestSupport::DatabaseTest
 
     assert_equal 0, Izen::RateLimit.count("k")
   end
+
+  def test_sweep_drops_expired_windows
+    now = Time.now.utc
+
+    Izen::RateLimit.allow?("k", limit: 5, window: 60, now: now)
+    Izen::RateLimit.sweep(now: now + 61)
+
+    assert_equal 0, Izen::RateLimit.count("k")
+  end
 end

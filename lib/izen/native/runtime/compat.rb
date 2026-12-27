@@ -12,6 +12,7 @@ module Izen
   Database = ::Database
   Storage  = ::Storage
   ClientIp = ::ClientIp
+  ClientIP = ::ClientIp
 
   # The source app reads static assets relative to Izen.root (icons). Under the
   # native build the process runs from the app directory, so default to "."

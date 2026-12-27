@@ -33,6 +33,8 @@ class NativeTest < Minitest::Test
     form = { "content-type" => "application/x-www-form-urlencoded" }
 
     check "root",            req("GET", "/").body.include?("Hello from Demo")
+    check "schema versions recorded",
+      Database.connection.get_first_value("SELECT COUNT(*) FROM schema_migrations").to_i >= 2
     asset_url = App.new.asset_path("application.css")
     check "asset path",      asset_url.start_with?("/assets/application-")
     served_asset = StaticFile.serve(Request.new("GET", asset_url, "", "", {}))
@@ -99,6 +101,69 @@ class NativeTest < Minitest::Test
     check "csrf field accepted",   csrf_status({ "csrf" => "abc" }, "POST", "/widgets", "name=x&_csrf=abc").nil?
     check "csrf roda field",       csrf_status({ "csrf" => "abc" }, "POST", "/widgets", "name=x&authenticity_token=abc").nil?
     check "csrf header accepted",  csrf_status({ "csrf" => "abc" }, "POST", "/widgets", "", { "content-type" => "application/x-www-form-urlencoded", "x-csrf-token" => "abc" }).nil?
+
+    # App-wide CSRF guard (Izen::Helpers#verify_csrf! parity).
+    def verify_csrf_status(session, method, path, body, headers = { "content-type" => "application/x-www-form-urlencoded" })
+      harness         = CsrfHarness.new
+      harness.session = session
+      harness.request = Request.new(method, path, "", body, headers)
+      begin
+        harness.verify_csrf!(harness.request)
+        nil
+      rescue Halt => e
+        e.status
+      end
+    end
+
+    check "verify_csrf safe",      verify_csrf_status({ "csrf" => "abc" }, "GET", "/widgets", "").nil?
+    check "verify_csrf missing",   verify_csrf_status({ "csrf" => "abc" }, "POST", "/widgets", "name=x") == 403
+    check "verify_csrf field",     verify_csrf_status({ "csrf" => "abc" }, "POST", "/widgets", "name=x&_csrf=abc").nil?
+    check "verify_csrf header",    verify_csrf_status({ "csrf" => "abc" }, "POST", "/widgets", "", { "content-type" => "application/x-www-form-urlencoded", "x-csrf-token" => "abc" }).nil?
+
+    # Generic helpers mirrored from Izen::Helpers.
+    formatted = CsrfHarness.new
+    check "helper presence",       formatted.presence("  x  ") == "x"
+    check "helper simple_format",  formatted.simple_format("a\n\nb") == "<p>a</p><p>b</p>"
+    check "helper parse_datetime", formatted.parse_datetime("2026-01-02 03:04:05") == Time.utc(2026, 1, 2, 3, 4, 5)
+    check "helper bad datetime",   formatted.parse_datetime("nope").nil?
+    check "helper safe_custom_css", !formatted.safe_custom_css("a</style>b").include?("</style>")
+    formatted.request = Request.new("GET", "/canonical", "", "", { "host" => "Example.org:3000" })
+    check "helper request_host",   formatted.request_host == "example.org"
+    ENV["APP_URL"] = "https://native.test"
+    check "helper absolute_url",   formatted.absolute_url("/x") == "https://native.test/x"
+    check "helper canonical_url",  formatted.canonical_url == "https://native.test/canonical"
+    ENV.delete("APP_URL")
+
+    uuid = SecureRandom.uuid
+    check "uuid shape", uuid.match?(/\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/)
+    check "uuid distinct", SecureRandom.uuid != uuid
+
+    # Izen::RateLimit in the native runtime.
+    Izen::RateLimit.ensure_table!
+    Izen::RateLimit.clear("native:rl")
+    check "rate limit allows", Izen::RateLimit.allow?("native:rl", limit: 2, window: 60)
+    check "rate limit counts", Izen::RateLimit.allow?("native:rl", limit: 2, window: 60) && Izen::RateLimit.count("native:rl") == 2
+    check "rate limit denies", !Izen::RateLimit.allow?("native:rl", limit: 2, window: 60)
+    Izen::RateLimit.clear("native:rl")
+    check "rate limit clears", Izen::RateLimit.count("native:rl").zero?
+    rl_now = Time.now.utc
+    Izen::RateLimit.allow?("native:sweep", limit: 5, window: 60, now: rl_now)
+    Izen::RateLimit.sweep(now: rl_now + 61)
+    check "rate limit sweeps", Izen::RateLimit.count("native:sweep").zero?
+
+    # Izen::HMAC mirrors the CRuby hex digest over the session secret.
+    hmac = Izen::HMAC.hex("abc")
+    check "hmac hex", hmac.match?(/\A[0-9a-f]{64}\z/)
+    check "hmac stable", Izen::HMAC.hex("abc") == hmac && Izen::HMAC.hex("abd") != hmac
+
+    # Izen::Challenge round-trips on the native runtime.
+    challenge = Izen::Challenge.generate(now: Time.now)
+    answer    = Izen::Challenge.answer_for(challenge["operator"], challenge["left"], challenge["right"])
+    check "challenge payload", Izen::Challenge.session_payload(challenge).keys.sort == %w[answer_hash issued_at nonce]
+    check "challenge accepts", Izen::Challenge.verify(challenge, answer.to_s, now: Time.at(challenge["issued_at"].to_i + 2)).nil?
+    check "challenge wrong",   Izen::Challenge.verify(challenge, (answer + 1).to_s, now: Time.at(challenge["issued_at"].to_i + 2)) == :wrong
+    check "challenge fast",    Izen::Challenge.verify(challenge, answer.to_s, now: Time.at(challenge["issued_at"].to_i + 1)) == :too_fast
+    check "challenge expired", Izen::Challenge.verify(challenge, answer.to_s, now: Time.at(challenge["issued_at"].to_i + 7201)) == :expired
 
     request = Request.new("GET", "/", "", "", { "cf-connecting-ip" => "198.51.100.7", "x-forwarded-for" => "203.0.113.9, 10.0.0.1", "hx-request" => "true" })
     check "env rack keys",   request.env["HTTP_CF_CONNECTING_IP"] == "198.51.100.7" && request.env["HTTP_HX_REQUEST"] == "true"
@@ -883,6 +948,82 @@ class NativeTest < Minitest::Test
     check "content_type nil",          blank.content_type.nil?
     puts "ALL OK"
   RUBY
+
+  SCHEMA_FRESH_DRIVER = <<~'RUBY'
+    # frozen_string_literal: true
+    ENV["APP_ENV"] = "test"
+    root = ARGV[0]
+    Dir.chdir(root)
+    require File.join(root, "app.rb")
+    Database.migrate!
+
+    def check(label, condition)
+      puts "#{condition ? 'ok' : 'FAIL'} #{label}"
+      exit 1 unless condition
+    end
+
+    check "fresh schema versions", Database.connection.get_first_value("SELECT COUNT(*) FROM schema_migrations").to_i == 3
+    check "fresh notes column",    Database.column_exists?("widgets", "notes")
+    puts "ALL OK"
+  RUBY
+
+  SCHEMA_OLD_DRIVER = <<~'RUBY'
+    # frozen_string_literal: true
+    ENV["APP_ENV"] = "test"
+    root = ARGV[0]
+    Dir.chdir(root)
+    require File.join(root, "app.rb")
+    Database.migrate!
+
+    def check(label, condition)
+      puts "#{condition ? 'ok' : 'FAIL'} #{label}"
+      exit 1 unless condition
+    end
+
+    check "old notes column added", Database.column_exists?("widgets", "notes")
+    check "old rows kept",          Database.connection.get_first_value("SELECT COUNT(*) FROM widgets").to_i == 1
+    check "old versions recorded",  Database.connection.get_first_value("SELECT COUNT(*) FROM schema_migrations").to_i == 3
+    puts "ALL OK"
+  RUBY
+
+  # Native migrations: schema.sql cannot ALTER an existing table and the
+  # native runtime never runs migrations/*.up.sql. The generated SchemaUpgrades
+  # metadata must add the missing column at boot and record the version so a
+  # later `izen migration migrate` skips it.
+  def test_native_migrate_reconciles_added_columns_and_migration_ledger
+    Dir.mktmpdir("izen-native") do |dir|
+      source       = scaffold_project(dir)
+      versions     = Dir[File.join(source, "migrations", "*.up.sql")].map { |path|
+ File.basename(path).split("_").first.to_i }
+      next_version = format("%06d", versions.max + 1)
+      File.write(
+        File.join(source, "migrations", "#{next_version}_add_notes_to_widgets.up.sql"),
+        "ALTER TABLE widgets ADD COLUMN notes TEXT;\n"
+      )
+      out          = File.join(dir, "native")
+      Izen::Native::Generator.new(source, out).run
+
+      assert File.file?(File.join(out, "generated", "schema_upgrades.rb"))
+      output = run_driver(out, SCHEMA_FRESH_DRIVER)
+      assert_includes output, "ALL OK", "fresh driver output:\n#{output}"
+
+      # Simulate a database created before the column migration: migrate only
+      # the first two migrations (no ledger), seed a row, then boot the new
+      # runtime against it.
+      db_path = File.join(out, "storage", "test.db")
+      FileUtils.rm_f([ db_path, "#{db_path}-shm", "#{db_path}-wal" ])
+      db      = SQLite3::Database.new(db_path)
+      versions[0..1].each do |version|
+        path = Dir[File.join(source, "migrations", format("%06d", version) + "_*.up.sql")].first
+        db.execute_batch(File.read(path))
+      end
+      db.execute("INSERT INTO widgets (name, price, description) VALUES ('Existing', 1, 'x')")
+      db.close
+
+      output = run_driver(out, SCHEMA_OLD_DRIVER)
+      assert_includes output, "ALL OK", "existing driver output:\n#{output}"
+    end
+  end
 
   def run_driver(out, source = DRIVER)
     driver = File.join(out, "..", "driver.rb")

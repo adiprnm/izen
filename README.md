@@ -30,6 +30,9 @@ for a layer built around models and schemas.
 | `Izen::Dotenv` | Minimal `.env` loader (no dependency) |
 | `Izen::RateLimit` | Database-backed fixed-window rate limiter |
 | `Izen::ClientIP` | Real client IP behind Kamal/Cloudflare/proxies |
+| `Izen::Helpers` | Generic view/controller helpers: CSRF, formatting, URLs, `form_tag`/`capture` |
+| `Izen::HMAC` | Hex HMAC-SHA256 keyed by the session secret (no OpenSSL) |
+| `Izen::Challenge` | Arithmetic form challenge for public forms |
 | `Izen::Sanitizer` | Allow-list HTML sanitizer for rich text |
 | `Izen::Slug` | URL-friendly slug generation and uniqueness |
 | `Izen::Backup` | SQLite (`VACUUM INTO`) + uploads (`tar.gz`) backup |
@@ -200,6 +203,39 @@ edge (a public IP). Use `Izen::ClientIP` (via `#client_ip`) instead:
 Set `TRUSTED_PROXIES` (comma-separated CIDRs) to add your own proxies, and only
 set `TRUST_CLOUDFLARE=1` when the origin is reachable **only** through
 Cloudflare (firewall it to Cloudflare's IP ranges).
+
+**CSRF and view helpers.** `Izen::Application` includes `Izen::Helpers`, the
+same helper module the native runtime ships. Call `verify_csrf!(r)` at the top
+of the route block to enforce the session CSRF token on `POST`/`PUT`/`PATCH`/`DELETE`
+requests; the token arrives as the `_csrf` field or the `X-CSRF-Token` header.
+Override `csrf_exempt?(path)` in the app for server-to-server webhooks:
+
+```ruby
+route do |r|
+  verify_csrf!(r)
+  r.post("orders") { ... }
+end
+```
+
+Views get `csrf_token`, `csrf_field` (alias `csrf_tag`/`csrf_token_field`),
+`csrf_meta_tag`, `form_tag` (CSRF field plus `_method` override),
+`capture`, `presence`, `simple_format`, `parse_datetime`,
+`format_datetime`, `format_date`, `absolute_url`, `canonical_url`,
+`request_host`, `safe_custom_css` and `h`.
+
+**HMAC and form challenges.** `Izen::HMAC.hex(data)` returns a hex HMAC-SHA256
+keyed by the same secret as the session cookie (Digest-based, no OpenSSL), so
+derived values like challenge answers never expose the secret. `Izen::Challenge`
+generates an arithmetic question and verifies the answer against a nonce + keyed
+hash kept in the signed session cookie (never the operands or plaintext answer):
+
+```ruby
+state   = Izen::Challenge.generate
+session["challenge"] = Izen::Challenge.session_payload(state)
+# on submit:
+error = Izen::Challenge.verify(session["challenge"], params["answer"])
+# nil when accepted, otherwise :missing / :too_fast / :expired / :wrong
+```
 
 **Rich-text sanitizing.** `Izen::Sanitizer.sanitize` keeps a small allow-list of
 formatting tags/attributes and drops scripts, event handlers and
@@ -617,6 +653,18 @@ The generated runtime is written to Spinel's subset. A few non-obvious rules
   original bytes.
 - YAML is unavailable, so the database paths from `config/database.yaml` are
   baked into `generated/database_config.rb` at generation time.
+- `SecureRandom.uuid` is provided by the runtime's `/dev/urandom`-backed shim,
+  alongside `hex` and `urlsafe_base64`.
+- `Izen::RateLimit`, `Izen::HMAC`, `Izen::Challenge` and the generic
+  `Helpers` (CSRF, `form_tag`, formatting, URL helpers) are part of the
+  runtime too, so lowered code can call them directly.
+- Schema/migration parity: the generator writes `generated/schema_upgrades.rb`
+  from the migrations (the tables, columns and indexes each one introduces).
+  `Database.migrate!` applies `db/schema.sql` and then adds any column that
+  `schema.sql` cannot add to an existing table, recording the reconciled
+  versions in `schema_migrations` so `izen migration migrate` does not re-run
+  them. A fresh database records every version; data-only migrations are
+  applied on a fresh install only.
 
 ## Kamal deployment
 

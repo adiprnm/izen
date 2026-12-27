@@ -94,6 +94,12 @@ module Izen
         repository.clear(key)
       end
 
+      # Drops windows that ended before +now+ so the table does not grow
+      # without bound (called by a scheduled maintenance task).
+      def sweep(now: Time.now.utc)
+        repository.sweep(now: now)
+      end
+
       # Drops the memoized repository (tests / APP_ENV changes).
       def reset!
         @repository = nil

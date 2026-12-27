@@ -45,8 +45,35 @@ module Helpers
     csrf_field
   end
 
+  def csrf_token_field
+    csrf_field
+  end
+
   def csrf_meta_tag
     %(<meta name="csrf-token" content="#{h csrf_token}">)
+  end
+
+  # Override in the app (class App) to exempt server-to-server webhook paths.
+  def csrf_exempt?(_path)
+    false
+  end
+
+  # App-wide CSRF guard, mirroring Izen::Helpers#verify_csrf! on CRuby. Call it
+  # at the top of routes.rb: verify_csrf!(r). Safe methods pass; otherwise the
+  # token must arrive as _csrf or X-CSRF-Token and match the session token.
+  def verify_csrf!(request_object)
+    return if csrf_exempt?(request_object.path)
+    return unless %w[POST PUT PATCH DELETE].include?(request_object.request_method)
+
+    begin
+      token = request_object.params["_csrf"] || request_object.env["HTTP_X_CSRF_TOKEN"]
+    rescue StandardError
+      request_object.halt(400, "Bad request")
+    end
+    expected = session["csrf"]
+    return if expected && token && Rack::Utils.secure_compare(token.to_s, expected.to_s)
+
+    request_object.halt(403, "Invalid CSRF token")
   end
 
   # The generated route table calls this guard on every non-`/api/` request
@@ -78,8 +105,99 @@ module Helpers
     escaped.split(/\n{2,}/).map { |block| "<p>#{block.gsub("\n", "<br>")}</p>" }.join
   end
 
+  def presence(value)
+    text = value.to_s.strip
+    text unless text.empty?
+  end
+
   def format_datetime(time)
     time&.getlocal&.strftime("%d/%m/%Y %H:%M")
+  end
+
+  def format_date(time)
+    time&.getlocal&.strftime("%d/%m/%Y")
+  end
+
+  # Parses admin-form "YYYY-MM-DD[ HH:MM[:SS]]" values as UTC without
+  # Time.parse, which the native runtime does not provide.
+  def parse_datetime(value)
+    string = value.to_s.strip
+    match  = string.match(/\A(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2}))?)?/)
+    return nil unless match
+
+    Time.utc(
+      match[1].to_i,
+      match[2].to_i,
+      match[3].to_i,
+      (match[4] || 0).to_i,
+      (match[5] || 0).to_i,
+      (match[6] || 0).to_i
+    )
+  rescue StandardError
+    nil
+  end
+
+  # Absolute URL for a path, using APP_URL as the canonical host and falling
+  # back to the request host when it is unset.
+  def absolute_url(path)
+    value = path.to_s
+    return value if value.match?(%r{\Ahttps?://}i)
+
+    base = ENV["APP_URL"].to_s.strip
+    base = "#{request.scheme}://#{request.host_with_port}" if base.empty?
+    "#{base.chomp("/")}/#{value.sub(%r{\A/}, "")}"
+  end
+
+  def canonical_url
+    path = request.path_info.to_s
+    path = "/" if path.empty?
+    absolute_url(path)
+  end
+
+  # Host without the port. Request has no #host in the native runtime.
+  def request_host
+    request.host_with_port.to_s.downcase.sub(/:\d+\z/, "")
+  end
+
+  # Captures the output of an Erubi block rendered inside a view.
+  def capture
+    previous  = @_out_buf
+    @_out_buf = +""
+    yield
+    captured  = @_out_buf
+    @_out_buf = previous
+    captured
+  end
+
+  # Renders a <form> with the CSRF field and a _method override for verbs HTML
+  # forms cannot send. Writes straight to the Erubi buffer when one is active.
+  def form_tag(action, options = {})
+    method      = (options.delete(:method) || :post).to_s
+    html_method = %w[get post].include?(method) ? method : "post"
+    attrs       = [ %(action="#{h action}"), %(method="#{html_method}") ]
+    attrs << %(enctype="multipart/form-data") if options.delete(:multipart)
+    %i[class style id].each { |key| attrs << %(#{key}="#{h options[key]}") if options[key] }
+    %i[hx_post hx_patch hx_encoding hx_swap hx_disabled_elt].each do |key|
+      attrs << %(#{key.to_s.tr("_", "-")}="#{h options[key]}") if options[key]
+    end
+
+    hidden = +csrf_field
+    hidden << %(<input type="hidden" name="_method" value="#{h method}">) unless html_method == method
+    inner  = capture { yield }
+    html   = %(<form #{attrs.join(" ")}>#{hidden}#{inner}</form>)
+
+    if defined?(@_out_buf) && @_out_buf
+      @_out_buf << html
+      nil
+    else
+      html
+    end
+  end
+
+  # Custom CSS is admin-authored inside a <style> element; neutralize a closing
+  # tag so it cannot break out into markup.
+  def safe_custom_css(css)
+    css.to_s.gsub(%r{</style}i, "<\\/style")
   end
 
   # Liveness/readiness probe, mirroring `Izen::Application#health`. Expose it

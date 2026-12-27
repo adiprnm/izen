@@ -508,6 +508,7 @@ module Izen
         out << "require_relative \"models\"\n"
         out << "require_relative \"contracts\"\n"
         out << "require_relative \"storage_config\"\n"
+        out << "require_relative \"schema_upgrades\"\n"
 
         rewrite_app_requires.each { |line| out << "#{line}\n" }
         @an.lib_files.each do |path|
@@ -661,10 +662,17 @@ module Izen
         require "sqlite3"
         require "tmpdir"
 
-        schema = Dir.mktmpdir do |dir|
+        versions = []
+        upgrades = []
+        schema   = Dir.mktmpdir do |dir|
           db         = SQLite3::Database.new(File.join(dir, "schema.db"))
           Dir[File.join(@source, "migrations", "*.up.sql")].sort.each do |path|
+            version = File.basename(path).split("_").first.to_i
+            before  = schema_snapshot(db)
             db.execute_batch(File.read(path))
+            after   = schema_snapshot(db)
+            versions << version
+            upgrades << schema_upgrade_entry(version, before, after)
           end
           statements = db.execute(<<~SQL).flatten
             SELECT sql FROM sqlite_master
@@ -675,6 +683,82 @@ module Izen
           statements.map { |statement| idempotent_schema(statement) }.join(";\n\n") + ";\n"
         end
         File.write(File.join(@out, "db", "schema.sql"), schema)
+        write_schema_upgrades(versions, upgrades)
+      end
+
+      # Tables, columns and indexes after each migration. Applied column
+      # additions cannot be reproduced by schema.sql on an existing database
+      # (CREATE TABLE IF NOT EXISTS is a no-op there), so they are emitted
+      # separately for the native runtime to reconcile at boot.
+      def schema_snapshot(db)
+        tables  = db.execute(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        ).flatten
+        columns = {}
+        tables.each do |table|
+          columns[table] = db.execute("PRAGMA table_info(#{quote_identifier(table)})").map do |row|
+            {
+              name:    row[1].to_s,
+              type:    row[2].to_s,
+              notnull: row[3].to_i,
+              default: row[4],
+              pk:      row[5].to_i
+            }
+          end
+        end
+        indexes = db.execute(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%' ORDER BY name"
+        ).flatten
+        { tables: tables, columns: columns, indexes: indexes }
+      end
+
+      def schema_upgrade_entry(version, before, after)
+        new_tables  = after[:tables] - before[:tables]
+        new_indexes = after[:indexes] - before[:indexes]
+        new_columns = []
+        after[:tables].each do |table|
+          next unless before[:tables].include?(table)
+
+          old_names = before[:columns][table].map { |column| column[:name] }
+          after[:columns][table].each do |column|
+            next if old_names.include?(column[:name])
+
+            new_columns << [ table, column[:name], column_definition(column) ]
+          end
+        end
+        { version: version, tables: new_tables, columns: new_columns, indexes: new_indexes }
+      end
+
+      def column_definition(column)
+        parts = [ quote_identifier(column[:name]), column[:type].empty? ? "TEXT" : column[:type] ]
+        parts << "NOT NULL" if column[:notnull] == 1
+        parts << "DEFAULT #{column[:default]}" unless column[:default].nil?
+        parts.join(" ")
+      end
+
+      def quote_identifier(name)
+        "\"" + name.to_s.gsub("\"", "\"\"") + "\""
+      end
+
+      def write_schema_upgrades(versions, upgrades)
+        out = +"# frozen_string_literal: true\n\n"
+        out << "# Generated from migrations/*.up.sql at build time. Database.migrate!\n"
+        out << "# reconciles a database whose schema.sql predates a column migration and\n"
+        out << "# records the versions whose objects exist in schema_migrations.\n"
+        out << "module SchemaUpgrades\n"
+        out << "  VERSIONS = #{versions.inspect}.freeze\n\n"
+        out << "  UPGRADES = [\n"
+        upgrades.each do |upgrade|
+          out << "    {\n"
+          out << "      version: #{upgrade[:version]},\n"
+          out << "      tables: #{upgrade[:tables].inspect},\n"
+          out << "      columns: #{upgrade[:columns].inspect},\n"
+          out << "      indexes: #{upgrade[:indexes].inspect}\n"
+          out << "    },\n"
+        end
+        out << "  ].freeze\n"
+        out << "end\n"
+        File.write(File.join(@out, "generated", "schema_upgrades.rb"), out)
       end
 
       def idempotent_schema(statement)

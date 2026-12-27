@@ -40,6 +40,17 @@ module Izen
       def response = app.response
       def h(text) = app.h(text)
       def asset_path(name) = app.asset_path(name)
+      def csrf_token = app.csrf_token
+      def csrf_field = app.csrf_field
+      def presence(value) = app.presence(value)
+      def parse_datetime(value) = app.parse_datetime(value)
+      def absolute_url(path) = app.absolute_url(path)
+      def canonical_url = app.canonical_url
+      def simple_format(text) = app.simple_format(text)
+      def format_datetime(time) = app.format_datetime(time)
+      def format_date(time) = app.format_date(time)
+      def request_host = app.request_host
+      def safe_custom_css(css) = app.safe_custom_css(css)
       def logger = app.logger
       def headers = app.response.headers
       def halt(*args, &block) = request.halt(*args, &block)

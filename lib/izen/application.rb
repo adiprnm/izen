@@ -7,6 +7,7 @@ require "json"
 
 require_relative "base/session_plugin"
 require_relative "client_ip"
+require_relative "helpers"
 require_relative "health"
 require_relative "rate_limit"
 require_relative "request_cache"
@@ -48,6 +49,8 @@ module Izen
   # - static files from `public/` served at `/` (including built assets),
   # - #health (JSON probe of the database and schema) and #rotate_session!.
   class Application < Roda
+    include Helpers
+
     # Headers stamped on every response, including error pages.
     SECURITY_HEADERS = {
       "x-content-type-options" => "nosniff",
@@ -65,6 +68,7 @@ module Izen
 
         subclass.opts[:root] = Izen.root
         subclass.plugin :all_verbs
+        subclass.plugin :halt
         subclass.plugin :render, views: "app"
         subclass.plugin :flash
         subclass.plugin :memory_session, key: "#{session_key(subclass)}_session"

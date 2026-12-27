@@ -13,6 +13,12 @@ class ControllerTest < Minitest::Test
     end
   end
 
+  class HelperController < Izen::Base::Controller
+    def call
+      [ csrf_token.length, presence("  y  "), parse_datetime("2026-01-02").to_s ].join("/")
+    end
+  end
+
   class App < Izen::Application
     def app_helper(preserve:)
       preserve.join(",")
@@ -20,6 +26,7 @@ class ControllerTest < Minitest::Test
 
     route do |r|
       r.root { KwargsController.new(self).call }
+      r.get("helpers") { HelperController.new(self).call }
     end
   end
 
@@ -34,5 +41,12 @@ class ControllerTest < Minitest::Test
 
     assert last_response.ok?
     assert_equal "cart", last_response.body
+  end
+
+  def test_controllers_reach_the_generic_helpers
+    get "/helpers"
+
+    assert last_response.ok?
+    assert_equal "64/y/#{Time.utc(2026, 1, 2)}", last_response.body
   end
 end
