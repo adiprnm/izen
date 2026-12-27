@@ -23,14 +23,19 @@ module Izen
     def call(env)
       return @app.call(env) unless %w[GET HEAD].include?(env["REQUEST_METHOD"])
 
-      relative = relative_path(env["PATH_INFO"].to_s)
+      path     = env["PATH_INFO"].to_s
+      relative = relative_path(path)
       return @app.call(env) if relative.nil? || relative.empty?
       return @app.call(env) if relative.include?("\0") || relative.split("/").include?("..")
       return @app.call(env) unless File.file?(File.join(@root, relative))
 
-      env              = env.dup
-      env["PATH_INFO"] = "/#{relative}"
-      @files.call(env)
+      env                     = env.dup
+      env["PATH_INFO"]        = "/#{relative}"
+      status, headers, body   = @files.call(env)
+      # Vendored assets under /vendor/ are files, not pages; keep crawlers
+      # from indexing their URLs.
+      headers["x-robots-tag"] = "noindex" if path.start_with?("/vendor/")
+      [ status, headers, body ]
     rescue ArgumentError
       @app.call(env)
     end

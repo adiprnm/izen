@@ -429,7 +429,9 @@ transpilation or import-map handling: it hashes, copies and writes the
 manifest.
 
 `Izen::Application` serves `public/` at `/` automatically (the native runtime
-already did), so the hashed files are reachable without a route. `izen dev`
+already did), so the hashed files are reachable without a route. Files under
+`public/vendor/` are served with `X-Robots-Tag: noindex`: they are vendored
+assets, not pages, so crawlers should not index their URLs. `izen dev`
 and the generated test helper build assets before booting, the CRuby Dockerfile
 runs `izen assets build` during the image build, and `izen native ...` rebuilds
 them before copying `public/` into the native project. The generated project

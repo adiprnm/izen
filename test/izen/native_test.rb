@@ -39,6 +39,10 @@ class NativeTest < Minitest::Test
     check "asset path",      asset_url.start_with?("/assets/application-")
     served_asset = StaticFile.serve(Request.new("GET", asset_url, "", "", {}))
     check "asset served",    !served_asset.nil? && served_asset.status == 200 && served_asset.file? && File.read(served_asset.file_path).include?("font-family")
+    check "asset no noindex", served_asset["X-Robots-Tag"].nil?
+    vendor_asset = StaticFile.serve(Request.new("GET", "/vendor/demo.js", "", "", {}))
+    check "vendor served",   !vendor_asset.nil? && vendor_asset.status == 200
+    check "vendor noindex",  vendor_asset["X-Robots-Tag"] == "noindex"
     index = req("GET", "/widgets").body
     check "index",           index.include?("Tambah data")
     check "layout raw",      index.include?("<h1>Widget</h1>")
@@ -251,6 +255,9 @@ class NativeTest < Minitest::Test
   def test_generates_a_runnable_project_from_a_scaffolded_app
     Dir.mktmpdir("izen-native") do |dir|
       source = scaffold_project(dir)
+      vendor = File.join(source, "public", "vendor", "demo.js")
+      FileUtils.mkdir_p(File.dirname(vendor))
+      File.write(vendor, "console.log(1);")
       out    = File.join(dir, "native")
 
       Izen::Native::Generator.new(source, out).run

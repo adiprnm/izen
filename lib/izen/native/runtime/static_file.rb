@@ -53,6 +53,9 @@ module StaticFile
     else
       "public, max-age=3600"
     end
+    # Vendored assets under /vendor/ are files, not pages; keep crawlers from
+    # indexing their URLs (CRuby Izen::Static stamps the same header).
+    response["X-Robots-Tag"]  = "noindex" if path.start_with?("/vendor/")
 
     size        = File.size(file)
     mtime       = File.mtime(file)
