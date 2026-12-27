@@ -96,8 +96,8 @@ CRuby (Puma) app from the project root:
 ```sh
 export SESSION_SECRET=$(openssl rand -hex 32)
 export APP_ENCRYPTION_KEY=$(openssl rand -hex 32)
-bundle exec kamal -c config/deploy.yml setup    # first time
-bundle exec kamal -c config/deploy.yml deploy   # build Dockerfile + deploy
+kamal setup -c config/deploy.yml    # first time
+kamal deploy -c config/deploy.yml   # build Dockerfile + deploy
 ```
 
 For the native build, pack it first and use its own config:
@@ -110,7 +110,7 @@ bundle exec izen native kamal setup       # first time
 bundle exec izen native deploy            # afterwards
 ```
 
-`izen native deploy` runs `kamal -c config/deploy.native.yml deploy`; its
+`izen native deploy` runs `kamal deploy -c config/deploy.native.yml`; its
 arguments are deploy options (`-d staging`, `--skip-push`, ...). Use
 `bundle exec izen native kamal <args>` for any other Kamal command (e.g.
 `izen native kamal setup`, `izen native kamal app logs`).

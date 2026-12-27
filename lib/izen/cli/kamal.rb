@@ -25,7 +25,8 @@ module Izen
           # project-root Dockerfile next to this config (the native Spinel build
           # uses config/deploy.native.yml and Dockerfile.native instead).
           #
-          #   kamal -c config/deploy.yml setup    # first time; then: deploy
+          #   kamal setup -c config/deploy.yml    # first time
+          #   kamal deploy -c config/deploy.yml   # afterwards
           #
           # Docs: https://kamal-deploy.org/docs/configuration/
 
@@ -68,6 +69,9 @@ module Izen
               # Run recurring Izen::Scheduler jobs in the web container. Leave
               # unset to run web only.
               # SCHEDULER: "1"
+              # Puma runs in single mode with at most 3 threads (config/puma.rb).
+              WEB_CONCURRENCY: "0"
+              PUMA_MAX_THREADS: "3"
             secret:
               - SESSION_SECRET
               - APP_ENCRYPTION_KEY

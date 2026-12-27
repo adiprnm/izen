@@ -676,6 +676,10 @@ The generated runtime is written to Spinel's subset. A few non-obvious rules
 - `Dockerfile` — the CRuby (Roda/Puma) image, tracked at the project root. A
   multi-stage build compiles the native gems (sqlite3, from the Git-sourced
   izen) and ships a `ruby:slim` runtime with `bundle exec puma` on :3000.
+  The runtime ships jemalloc (`LD_PRELOAD`) plus tuned GC growth settings so
+  RSS stays lower after traffic bursts; Ruby 4.1+ builds also enable ZJIT.
+- `config/puma.rb` — single-mode Puma with 1–3 threads
+  (`PUMA_MAX_THREADS`); `preload_app!` stays off because boot opens SQLite.
 - `.dockerignore` — trims that build context (`.git`, `native/`, the SQLite
   databases, `.env`, `.kamal/`, ...) so runtime data and secrets never bake
   into the CRuby image.
@@ -696,8 +700,8 @@ To ship the CRuby (Puma) app, fill in the placeholder server, host and image in
 ```sh
 export SESSION_SECRET=$(openssl rand -hex 32)
 export APP_ENCRYPTION_KEY=$(openssl rand -hex 32)
-kamal -c config/deploy.yml setup   # first time: provision server/registry/volume
-kamal -c config/deploy.yml deploy  # build Dockerfile + rolling deploy
+kamal setup -c config/deploy.yml   # first time: provision server/registry/volume
+kamal deploy -c config/deploy.yml  # build Dockerfile + rolling deploy
 ```
 
 The database and session secret live on the `<name>_storage` volume mounted at
@@ -715,7 +719,7 @@ izen native kamal setup       # first time: provision server/registry/volume
 izen native deploy            # build + rolling deploy
 ```
 
-`izen native deploy` runs `kamal -c config/deploy.native.yml deploy`; its
+`izen native deploy` runs `kamal deploy -c config/deploy.native.yml`; its
 arguments are deploy options (`-d staging`, `--skip-push`, ...). Use
 `izen native kamal <args>` for any other Kamal command (e.g.
 `izen native kamal setup`, `izen native kamal app logs`).

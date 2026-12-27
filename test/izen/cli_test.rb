@@ -64,6 +64,7 @@ class CliTest < TestSupport::DatabaseTest
     assert File.file?(File.join(project, "Rakefile"))
     assert File.file?(File.join(project, "AGENTS.md"))
     assert File.file?(File.join(project, "config", "database.yaml"))
+    assert File.file?(File.join(project, "config", "puma.rb"))
     assert File.file?(File.join(project, "config", "storage.yml"))
     assert File.file?(File.join(project, "config", "deploy.yml"))
     assert File.file?(File.join(project, "config", "deploy.native.yml"))
@@ -128,9 +129,17 @@ class CliTest < TestSupport::DatabaseTest
     assert_includes dockerfile, '"puma"'
     assert_includes dockerfile, '"config.ru"'
     assert_includes dockerfile, "libsqlite3-dev"
+    assert_includes dockerfile, "libjemalloc2"
+    assert_includes dockerfile, "LD_PRELOAD=/usr/local/lib/libjemalloc.so.2"
+    assert_includes dockerfile, "RUBY_GC_HEAP_GROWTH_FACTOR=1.15"
     assert_includes dockerfile, "EXPOSE 3000"
     assert_includes dockerfile, "VOLUME /app/storage"
     assert_includes dockerfile, "izen assets build"
+
+    puma = File.read(File.join(project, "config", "puma.rb"))
+    assert_includes puma, "PUMA_MAX_THREADS"
+    assert_includes puma, "WEB_CONCURRENCY"
+    assert_includes File.read(File.join(project, "config", "deploy.yml")), "PUMA_MAX_THREADS"
 
     dockerignore = File.read(File.join(project, ".dockerignore"))
     assert_includes dockerignore, "storage/*.db"
@@ -145,6 +154,8 @@ class CliTest < TestSupport::DatabaseTest
     assert_includes readme, "## Deploy (Kamal)"
     assert_includes readme, "## Assets"
     assert_includes readme, "blog_native_storage"
+    assert_includes readme, "kamal deploy -c config/deploy.yml"
+    refute_includes readme, "kamal -c config/deploy.yml deploy"
 
     agents = File.read(File.join(project, "AGENTS.md"))
     assert_includes agents, "# AGENTS.md"
@@ -169,6 +180,16 @@ class CliTest < TestSupport::DatabaseTest
   ensure
     Izen.root = previous
     FileUtils.remove_entry(dir)
+  end
+
+  def test_dockerfile_enables_zjit_only_on_ruby_4_1_plus
+    generator = Izen::Cli::ProjectGenerator.new("blog")
+
+    generator.instance_variable_set(:@ruby_version, "3.4")
+    refute_includes generator.send(:render, "Dockerfile.tt"), "RUBYOPT=--zjit"
+
+    generator.instance_variable_set(:@ruby_version, "4.1")
+    assert_includes generator.send(:render, "Dockerfile.tt"), "RUBYOPT=--zjit"
   end
 
   def test_new_skips_test_files_with_no_test

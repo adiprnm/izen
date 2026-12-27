@@ -36,6 +36,7 @@ module Izen
         ".env.example"                                  => "env.example.tt",
         ".gitignore"                                    => "gitignore.tt",
         "config/database.yaml"                          => "database.yaml.tt",
+        "config/puma.rb"                                => "puma.rb.tt",
         "config/storage.yml"                            => "storage.yaml.tt",
         "migrations/000001_create_rate_limits.up.sql"   => "migrations/create_rate_limits.up.sql.tt",
         "migrations/000001_create_rate_limits.down.sql" => "migrations/create_rate_limits.down.sql.tt",
@@ -110,6 +111,12 @@ module Izen
       def render(template)
         source = File.read(File.join(TEMPLATES_DIR, template))
         ERB.new(source, trim_mode: "-").result(binding)
+      end
+
+      # ZJIT is available from Ruby 4.1; older target images scaffold without it.
+      def zjit_enabled?
+        major, minor = @ruby_version.to_s.split(".").map(&:to_i)
+        major > 4 || (major == 4 && minor >= 1)
       end
 
       def summary

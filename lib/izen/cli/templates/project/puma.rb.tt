@@ -1,0 +1,18 @@
+# frozen_string_literal: true
+
+# Puma runtime configuration.
+#
+# Binding is intentionally left to the command line (see the Dockerfile and
+# `izen dev`) so the same config works in every environment.
+#
+# Memory notes:
+# * Default to single mode (WEB_CONCURRENCY=0): one Puma process holds the
+#   request threads plus Izen::Scheduler and the batcher threads, and no fork
+#   happens after app boot has opened SQLite (config.ru starts the scheduler).
+#   `preload_app!` is deliberately off for the same reason.
+# * `PUMA_MAX_THREADS` caps the thread pool; keep it small for a single core.
+threads 1, Integer(ENV.fetch("PUMA_MAX_THREADS", 3))
+
+workers Integer(ENV.fetch("WEB_CONCURRENCY", 0))
+
+environment ENV.fetch("APP_ENV", "development")
