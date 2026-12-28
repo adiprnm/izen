@@ -36,7 +36,7 @@ for a layer built around models and schemas.
 | `Izen::Sanitizer` | Allow-list HTML sanitizer for rich text |
 | `Izen::Slug` | URL-friendly slug generation and uniqueness |
 | `Izen::Backup` | SQLite (`VACUUM INTO`) + uploads (`tar.gz`) backup |
-| `Izen::Health` | Database + migration probe for `/health` |
+| `Izen::Health` | Liveness probe for `/health` (status + deployed revision) |
 | `Izen::Cli` | Project scaffolding, migrations + module scaffolding |
 | `Izen::Native` | Lower the app to a [Spinel](https://github.com/matz/spinel) `spin` project and build one native binary |
 
@@ -142,8 +142,10 @@ the server's; otherwise it falls back to a stdout Logger. Override `#logger` to
 point elsewhere.
 
 **Health check.** Declare the route and point your monitor (and the Kamal
-healthcheck) at it; it reports the database and the latest applied migration as
-JSON, with `200` when healthy and `503` otherwise:
+healthcheck) at it; it reports `status` and the deployed `revision` as JSON,
+with `200` when healthy and `503` otherwise. `revision` comes from
+`Izen::Application#revision` (reads `KAMAL_VERSION`, or `unknown` outside a
+Kamal deploy); override `revision` to use another source:
 
 ```ruby
 route do |r|

@@ -612,6 +612,7 @@ class NativeTest < Minitest::Test
         "PORT"               => port.to_s,
         "SESSION_SECRET"     => "server-test-secret-" * 4,
         "APP_ENCRYPTION_KEY" => "server-test-key",
+        "KAMAL_VERSION"      => "rev-native-1",
         "HEADER_TIMEOUT"     => "1.0",
         "KEEP_ALIVE_TIMEOUT" => "1.0",
         "BODY_TIMEOUT"       => "2.0"
@@ -641,7 +642,8 @@ class NativeTest < Minitest::Test
           socket.write("GET /health HTTP/1.1\r\nHost: x\r\n\r\n")
           health = read_http_response(socket)
           assert_equal 200, health[:status]
-          assert_includes health[:body], '"database":"ok"'
+          assert_includes health[:body], '"revision":"rev-native-1"'
+          refute_includes health[:body], '"database"'
           assert_equal "keep-alive", health[:headers]["connection"]
           assert_equal 1, health[:raw_head].downcase.scan(/^content-type:/).length
 

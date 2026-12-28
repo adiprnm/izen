@@ -205,10 +205,17 @@ module Izen
       Izen::Assets.path(name)
     end
 
+    # Deployed revision reported by #health. Kamal injects KAMAL_VERSION;
+    # override this method to read the revision from another source.
+    def revision
+      value = ENV["KAMAL_VERSION"].to_s.strip
+      value.empty? ? "unknown" : value
+    end
+
     # GET /health — JSON probe for load balancers and uptime monitors. Declare
     # `r.get("health") { health }` in the route block to expose it.
     def health
-      result = Izen::Health.call
+      result = Izen::Health.call(revision: revision)
 
       response["content-type"] = "application/json; charset=utf-8"
       response.status          = result[:status] == "ok" ? 200 : 503

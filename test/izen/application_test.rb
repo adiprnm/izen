@@ -113,17 +113,35 @@ class ApplicationTest < Minitest::Test
     assert_equal "strict-origin-when-cross-origin", last_response.headers["referrer-policy"]
   end
 
-  def test_health_endpoint_reports_ok
-    TestSupport.db.execute(
-      "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, applied_at TEXT)"
-    )
+  def test_health_endpoint_reports_ok_and_the_deployed_revision
+    previous_revision    = ENV["KAMAL_VERSION"]
+    ENV["KAMAL_VERSION"] = "rev-abc123"
 
     get "/health"
 
     assert_equal 200, last_response.status
     body = JSON.parse(last_response.body)
     assert_equal "ok", body["status"]
-    assert_equal "ok", body["database"]
+    assert_equal "rev-abc123", body["revision"]
+    refute body.key?("database")
+    refute body.key?("migration")
+  ensure
+    if previous_revision.nil?
+      ENV.delete("KAMAL_VERSION")
+    else
+      ENV["KAMAL_VERSION"] = previous_revision
+    end
+  end
+
+  def test_health_endpoint_uses_unknown_when_revision_is_unset
+    previous_revision = ENV["KAMAL_VERSION"]
+    ENV.delete("KAMAL_VERSION")
+
+    get "/health"
+
+    assert_equal "unknown", JSON.parse(last_response.body)["revision"]
+  ensure
+    ENV["KAMAL_VERSION"] = previous_revision unless previous_revision.nil?
   end
 
   def test_unknown_route_is_an_empty_404_without_a_view

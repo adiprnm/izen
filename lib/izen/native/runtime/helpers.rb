@@ -200,24 +200,31 @@ module Helpers
     css.to_s.gsub(%r{</style}i, "<\\/style")
   end
 
+  # Deployed revision reported by #health. Mirrors Izen::Application#revision.
+  def revision
+    value = ENV["KAMAL_VERSION"].to_s.strip
+    value.empty? ? "unknown" : value
+  end
+
   # Liveness/readiness probe, mirroring `Izen::Application#health`. Expose it
   # with `r.get("health") { health }` in app.rb.
   def health
-    database  = Database.connection.get_first_value("SELECT 1") == 1 ? "ok" : "error"
-    migration = Database.connection.get_first_value("SELECT MAX(version) FROM schema_migrations")
-    result    = {
-      "status"    => database == "ok" ? "ok" : "degraded",
-      "database"  => database,
-      "migration" => migration
+    current_revision = revision
+    healthy          = Database.connection.get_first_value("SELECT 1") == 1
+    result           = {
+      "status"   => healthy ? "ok" : "degraded",
+      "revision" => current_revision
     }
 
     response["Content-Type"] = "application/json; charset=utf-8"
-    response.status          = database == "ok" ? 200 : 503
+    response.status          = healthy ? 200 : 503
     SessionCodec.generate_json(result)
   rescue StandardError => error
     response["Content-Type"] = "application/json; charset=utf-8"
     response.status          = 503
-    SessionCodec.generate_json({ "status" => "error", "database" => "error", "error" => error.class.name })
+    SessionCodec.generate_json(
+      { "status" => "error", "revision" => current_revision, "error" => error.class.name }
+    )
   end
 
   # The real client IP behind a reverse proxy (Kamal, Cloudflare, ...):
